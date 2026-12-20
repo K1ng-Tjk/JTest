@@ -17,7 +17,7 @@ export default function AdminPage() {
   const [retakeRequests, setRetakeRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => { if (user?.role === "manager") setTab("tests"); loadData(); }, [user?.role]);
+  useEffect(() => { if (user?.role === "admin" || user?.role === "manager") { if (user.role === "manager") setTab("tests"); loadData(); } }, [user?.role]);
 
   if (user?.role !== "admin" && user?.role !== "manager") {
     return <div data-theme={theme} className="flex items-center justify-center min-h-screen">
