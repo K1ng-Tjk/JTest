@@ -330,7 +330,9 @@ app.get("/api/tests/:id", async (c) => {
       ans = [...ans, ...qAnswers];
     }
     
-    return c.json({ test, questions: qs, answers: ans });
+    const viewer = c.get("authUser");
+    const safeAnswers = ["admin", "manager"].includes(viewer.role) ? ans : ans.map(({ isCorrect, ...answer }) => answer);
+    return c.json({ test, questions: qs, answers: safeAnswers });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
   }
@@ -540,6 +542,8 @@ app.get("/api/sessions/:id", async (c) => {
     const d = db(c);
     const session = await d.select().from(schema.testSessions).where(eq(schema.testSessions.id, id)).get();
     if (!session) return c.json({ error: "Not found" }, 404);
+    const viewer = c.get("authUser");
+    if (session.status !== "completed" && !["admin", "manager"].includes(viewer.role)) return c.json({ error: "Ответы доступны после завершения теста" }, 403);
     const questions = await d.select().from(schema.questions).where(eq(schema.questions.testId, session.testId));
     const answers = await d.select().from(schema.answers);
     const filteredAnswers = answers.filter(a => questions.some(q => q.id === a.questionId));
