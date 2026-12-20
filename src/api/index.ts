@@ -5,7 +5,7 @@ import * as schema from "./database/schema";
 import { createId } from "@paralleldrive/cuid2";
 import bcrypt from "bcryptjs";
 
-type Env = { DB: D1Database; SESSION_SECRET?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string };
+type Env = { DB: D1Database; SESSION_SECRET?: string; ADMIN_BOOTSTRAP_TOKEN?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string };
 const app = new Hono<{ Bindings: Env; Variables: { authUser: typeof schema.users.$inferSelect } }>();
 
 function db(c: any) {
@@ -18,6 +18,58 @@ function genId() {
 
 function now() {
   return Math.floor(Date.now() / 1000);
+}
+
+const TOTP_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(bytes: Uint8Array): string {
+  let bits = 0, value = 0, output = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte; bits += 8;
+    while (bits >= 5) { output += TOTP_ALPHABET[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) output += TOTP_ALPHABET[(value << (5 - bits)) & 31];
+  return output;
+}
+function base32Decode(input: string): Uint8Array {
+  let bits = 0, value = 0; const output: number[] = [];
+  for (const char of input.replace(/=+$/g, "").toUpperCase()) {
+    const index = TOTP_ALPHABET.indexOf(char);
+    if (index < 0) throw new Error("Invalid base32 secret");
+    value = (value << 5) | index; bits += 5;
+    if (bits >= 8) { output.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(output);
+}
+async function encryptTotpSecret(c: any, secret: string): Promise<string> {
+  if (!c.env.SESSION_SECRET || c.env.SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
+  const material = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c.env.SESSION_SECRET));
+  const key = await crypto.subtle.importKey("raw", material, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(secret));
+  const toB64 = (v: Uint8Array) => btoa(String.fromCharCode(...v));
+  return toB64(iv) + "." + toB64(new Uint8Array(encrypted));
+}
+async function decryptTotpSecret(c: any, stored: string): Promise<string> {
+  if (!c.env.SESSION_SECRET || c.env.SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
+  const [ivPart, dataPart] = stored.split(".");
+  const fromB64 = (v: string) => Uint8Array.from(atob(v), ch => ch.charCodeAt(0));
+  const material = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c.env.SESSION_SECRET));
+  const key = await crypto.subtle.importKey("raw", material, "AES-GCM", false, ["decrypt"]);
+  const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(ivPart) }, key, fromB64(dataPart));
+  return new TextDecoder().decode(clear);
+}
+async function verifyTotp(secret: string, code: string): Promise<boolean> {
+  if (!/^\d{6}$/.test(code)) return false;
+  const key = await crypto.subtle.importKey("raw", base32Decode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const counter = Math.floor(Date.now() / 30000);
+  for (let offset = -1; offset <= 1; offset++) {
+    const buffer = new ArrayBuffer(8); new DataView(buffer).setBigUint64(0, BigInt(counter + offset), false);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, buffer));
+    const index = mac[mac.length - 1] & 15;
+    const binary = ((mac[index] & 127) << 24) | ((mac[index + 1] & 255) << 16) | ((mac[index + 2] & 255) << 8) | (mac[index + 3] & 255);
+    if ((binary % 1_000_000).toString().padStart(6, "0") === code) return true;
+  }
+  return false;
 }
 
 async function consumeRequestQuota(c: any, id: string, windowStart: number, limit: number) {
@@ -188,7 +240,7 @@ app.post("/api/auth/register", async (c) => {
 
 app.post("/api/auth/login", async (c) => {
   try {
-    const { phone, password } = await c.req.json();
+    const { phone, password, totp } = await c.req.json();
     if (typeof phone !== "string" || typeof password !== "string" || password.length > 256 || phone.length > 32) return c.json({ error: "Некорректные данные входа" }, 400);
     const ip = c.req.header("CF-Connecting-IP") || "unknown";
     const phoneKey = phone.trim();
@@ -214,11 +266,16 @@ app.post("/api/auth/login", async (c) => {
       const upgraded = await bcrypt.hash(password, 12);
       await d.update(schema.users).set({ password: upgraded }).where(eq(schema.users.id, user.id));
     }
+    if (user.role === "admin" && user.adminTotpEnabled) {
+      if (typeof totp !== "string" || !user.adminTotpSecret) return c.json({ requiresTwoFactor: true }, 200);
+      const storedSecret = await decryptTotpSecret(c, user.adminTotpSecret);
+      if (!await verifyTotp(storedSecret, totp)) return c.json({ error: "Неверный код двухфакторной аутентификации" }, 401);
+    }
     
     await d.update(schema.users).set({ lastSeen: now() }).where(eq(schema.users.id, user.id));
-    const { password: _, ...safeUser } = user;
+    const { password: _, adminTotpSecret: __, adminTotpPendingSecret: ___, ...safeUser } = user;
     await issueSession(c, user.id);
-    return c.json({ user: safeUser });
+    return c.json({ user: safeUser, twoFactorSetupRequired: user.role === "admin" && !user.adminTotpEnabled });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
   }
@@ -259,6 +316,9 @@ app.use("/api/*", async (c, next) => {
   c.set("authUser", user);
   const path = c.req.path;
   const method = c.req.method;
+  if (user.role === "admin" && !user.adminTotpEnabled && !path.startsWith("/api/admin/2fa/")) {
+    return c.json({ error: "Сначала настройте двухфакторную защиту администратора" }, 403);
+  }
   if (path.startsWith("/api/users/") && method === "PUT" && !path.endsWith("/ban") && !path.endsWith("/role")) {
     const targetId = path.split("/")[3];
     if (targetId !== user.id && user.role !== "admin") return c.json({ error: "Можно изменять только свой профиль" }, 403);
