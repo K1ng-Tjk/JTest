@@ -170,6 +170,12 @@ app.use("/api/*", async (c, next) => {
   if (path === "/api/retake-requests" && method === "GET" && user.role !== "admin") {
     if (c.req.query("userId") !== user.id) return c.json({ error: "Нет доступа к чужим запросам" }, 403);
   }
+  if (path === "/api/exam-resets" && method === "GET" && user.role !== "admin") {
+    if (c.req.query("userId") !== user.id) return c.json({ error: "Нет доступа к чужим пересдачам" }, 403);
+  }
+  if (path === "/api/exam-resets" && method === "POST" && user.role !== "admin") {
+    return c.json({ error: "Недостаточно прав" }, 403);
+  }
   if (path === "/api/messages" && method === "GET" && c.req.query("userId") !== user.id) {
     return c.json({ error: "Нет доступа к чужим сообщениям" }, 403);
   }
@@ -670,7 +676,9 @@ app.delete("/api/messages/:id", async (c) => {
 
 app.post("/api/exam-resets", async (c) => {
   try {
-    const { userId, testId, resetBy } = await c.req.json();
+    const { userId, testId } = await c.req.json();
+    if (typeof userId !== "string" || typeof testId !== "string" || userId.length > 128 || testId.length > 128) return c.json({ error: "Некорректные данные пересдачи" }, 400);
+    const resetBy = c.get("authUser").id;
     const d = db(c);
     
     await d.insert(schema.examResets).values({
@@ -748,7 +756,9 @@ app.get("/api/retake-requests", async (c) => {
 app.put("/api/retake-requests/:id", async (c) => {
   try {
     const id = c.req.param("id");
-    const { status, reviewedBy } = await c.req.json(); // approved | rejected
+    const { status } = await c.req.json();
+    if (status !== "approved" && status !== "rejected") return c.json({ error: "Недопустимый статус запроса" }, 400);
+    const reviewedBy = c.get("authUser").id;
     const d = db(c);
 
     const req = await d.select().from(schema.retakeRequests).where(eq(schema.retakeRequests.id, id)).get();
