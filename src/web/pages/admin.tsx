@@ -42,7 +42,7 @@ export default function AdminPage() {
   }
 
   async function enableTwoFactor() {
-    if (!user || !/^\\d{6}$/.test(twoFactorCode)) { toast.error("Введите шестизначный код"); return; }
+    if (!user || !/^\d{6}$/.test(twoFactorCode)) { toast.error("Введите шестизначный код"); return; }
     setTwoFactorBusy(true);
     try {
       const result: any = await api.enableAdmin2FA(twoFactorCode);
@@ -71,7 +71,7 @@ export default function AdminPage() {
               <p className="text-xs mt-4 mb-1" style={{ color: "var(--muted-foreground)" }}>Добавьте этот ключ вручную в приложение-аутентификатор (тип: TOTP, 6 цифр, 30 секунд):</p>
               <div className="rounded-xl p-3 font-mono text-sm break-all select-all" style={{ background: "var(--secondary)" }}>{twoFactorSecret}</div>
               <label className="block text-xs mt-4 mb-1">Код из приложения</label>
-              <input value={twoFactorCode} onChange={e => setTwoFactorCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="w-full rounded-xl p-3 border" style={{ background: "var(--input)", color: "var(--foreground)", borderColor: "var(--border)" }} />
+              <input value={twoFactorCode} onChange={e => setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="w-full rounded-xl p-3 border" style={{ background: "var(--input)", color: "var(--foreground)", borderColor: "var(--border)" }} />
               <button onClick={enableTwoFactor} disabled={twoFactorBusy || twoFactorCode.length !== 6} className="w-full mt-3 rounded-xl py-3 font-bold" style={{ background: "var(--primary)", color: "var(--primary-foreground)", opacity: twoFactorBusy ? .6 : 1 }}>Подтвердить и включить 2FA</button>
             </>
           )}
