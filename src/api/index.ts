@@ -49,6 +49,7 @@ function clearSession(c: any) {
 app.post("/api/auth/register", async (c) => {
   try {
     const { phone, password, firstName, lastName, middleName, gender, birthDate, email } = await c.req.json();
+    if ([phone, password, firstName, lastName].some(v => typeof v !== "string") || password.length > 256 || phone.length > 32) return c.json({ error: "Некорректные регистрационные данные" }, 400);
     
     if (!phone || !password || !firstName || !lastName || String(password).length < 12) {
       return c.json({ error: "Заполните обязательные поля. Пароль должен содержать не менее 12 символов." }, 400);
@@ -94,6 +95,7 @@ app.post("/api/auth/register", async (c) => {
 app.post("/api/auth/login", async (c) => {
   try {
     const { phone, password } = await c.req.json();
+    if (typeof phone !== "string" || typeof password !== "string" || password.length > 256) return c.json({ error: "Некорректные данные входа" }, 400);
     const d = db(c);
     
     const user = await d.select().from(schema.users).where(eq(schema.users.phone, phone)).get();
@@ -268,6 +270,7 @@ app.put("/api/users/:id/role", async (c) => {
   try {
     const id = c.req.param("id");
     const { role } = await c.req.json();
+    if (!["student", "manager"].includes(role)) return c.json({ error: "Недопустимая роль" }, 400);
     const d = db(c);
     
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
@@ -287,7 +290,7 @@ app.put("/api/users/:id/role", async (c) => {
 app.get("/api/tests", async (c) => {
   try {
     const d = db(c);
-    const userId = c.req.query("userId");
+    const userId = c.get("authUser").id;
     const scope = c.req.query("scope");
     const type = c.req.query("type");
     
@@ -341,7 +344,9 @@ app.get("/api/tests/:id", async (c) => {
 app.post("/api/tests", async (c) => {
   try {
     const body = await c.req.json();
-    const { title, description, authorId, type, scope, timeLimit, passingScore, questions: qs } = body;
+    const { title, description, type, scope, timeLimit, passingScore, questions: qs } = body;
+    const authorId = c.get("authUser").id;
+    if (typeof title !== "string" || !title.trim() || title.length > 200 || !Array.isArray(qs) || qs.length > 1000) return c.json({ error: "Некорректное содержание теста" }, 400);
     
     const d = db(c);
     const testId = genId();
@@ -478,7 +483,9 @@ app.delete("/api/tests/:id", async (c) => {
 
 app.post("/api/sessions", async (c) => {
   try {
-    const { userId, testId, requestedCount } = await c.req.json();
+    const { testId, requestedCount } = await c.req.json();
+    const userId = c.get("authUser").id;
+    if (typeof testId !== "string" || testId.length > 128) return c.json({ error: "Некорректный тест" }, 400);
     const d = db(c);
     const test = await d.select().from(schema.tests).where(eq(schema.tests.id, testId)).get();
     if (!test) return c.json({ error: "Тест не найден" }, 404);
