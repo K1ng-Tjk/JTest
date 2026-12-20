@@ -25,6 +25,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID repository secret"; exit 1; }
           test -n "$GEMINI_API_KEY" || { echo "::error::Missing GEMINI_API_KEY repository secret"; exit 1; }
           test -n "$SESSION_SECRET" || { echo "::error::Missing SESSION_SECRET repository secret (use a random value of at least 32 characters)"; exit 1; }
+          test ${#SESSION_SECRET} -ge 32 || { echo "::error::SESSION_SECRET must be at least 32 characters"; exit 1; }
 
       - uses: actions/checkout@v4
 
@@ -34,6 +35,12 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Validate Worker deployment before touching production database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx wrangler deploy --dry-run
 
       - name: Apply remote D1 migrations
         env:
