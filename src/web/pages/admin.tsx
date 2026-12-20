@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Shield, ChevronLeft, Users, BookOpen, RotateCcw, Ban, CheckCircle, RefreshCw, Clock } from "lucide-react";
 
 export default function AdminPage() {
-  const { user, lang, theme } = useStore();
+  const { user, lang, theme, setUser } = useStore();
   const tr = useT(lang);
   const [, navigate] = useLocation();
   const [tab, setTab] = useState<"users" | "tests" | "retakes" | "exams">("users");
@@ -16,13 +16,69 @@ export default function AdminPage() {
   const [allTests, setAllTests] = useState<any[]>([]);
   const [retakeRequests, setRetakeRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [twoFactorSecret, setTwoFactorSecret] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
 
-  useEffect(() => { if (user?.role === "admin" || user?.role === "manager") { if (user.role === "manager") setTab("tests"); loadData(); } }, [user?.role]);
+  useEffect(() => {
+    if (user?.role === "manager") { setTab("tests"); loadData(); }
+    else if (user?.role === "admin" && user.adminTotpEnabled) loadData();
+  }, [user?.role, user?.adminTotpEnabled]);
 
   if (user?.role !== "admin" && user?.role !== "manager") {
     return <div data-theme={theme} className="flex items-center justify-center min-h-screen">
       <p style={{ color: "var(--destructive)" }}>Нет доступа</p>
     </div>;
+  }
+
+  async function beginTwoFactorSetup() {
+    setTwoFactorBusy(true);
+    try {
+      const result: any = await api.setupAdmin2FA();
+      if (result.error) toast.error(result.error);
+      else setTwoFactorSecret(result.secret);
+    } catch { toast.error("Не удалось подготовить настройку 2FA"); }
+    setTwoFactorBusy(false);
+  }
+
+  async function enableTwoFactor() {
+    if (!user || !/^\\d{6}$/.test(twoFactorCode)) { toast.error("Введите шестизначный код"); return; }
+    setTwoFactorBusy(true);
+    try {
+      const result: any = await api.enableAdmin2FA(twoFactorCode);
+      if (result.error) toast.error(result.error);
+      else {
+        setUser({ ...user, adminTotpEnabled: true });
+        toast.success("Двухфакторная защита включена");
+      }
+    } catch { toast.error("Не удалось включить 2FA"); }
+    setTwoFactorBusy(false);
+  }
+
+  if (user?.role === "admin" && !user.adminTotpEnabled) {
+    return (
+      <div data-theme={theme} className="min-h-screen p-5 flex items-center justify-center">
+        <section className="w-full max-w-lg rounded-2xl p-5" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+          <Shield size={28} style={{ color: "var(--primary)" }} />
+          <h1 className="text-xl font-black mt-3">Защита администратора обязательна</h1>
+          <p className="text-sm mt-2" style={{ color: "var(--muted-foreground)" }}>Подключите приложение-аутентификатор (например, Google Authenticator или Aegis). Пока защита не включена, административные функции заблокированы.</p>
+          {!twoFactorSecret ? (
+            <button onClick={beginTwoFactorSetup} disabled={twoFactorBusy} className="w-full mt-4 rounded-xl py-3 font-bold" style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}>
+              {twoFactorBusy ? "Подготовка..." : "Создать секрет 2FA"}
+            </button>
+          ) : (
+            <>
+              <p className="text-xs mt-4 mb-1" style={{ color: "var(--muted-foreground)" }}>Добавьте этот ключ вручную в приложение-аутентификатор (тип: TOTP, 6 цифр, 30 секунд):</p>
+              <div className="rounded-xl p-3 font-mono text-sm break-all select-all" style={{ background: "var(--secondary)" }}>{twoFactorSecret}</div>
+              <label className="block text-xs mt-4 mb-1">Код из приложения</label>
+              <input value={twoFactorCode} onChange={e => setTwoFactorCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="w-full rounded-xl p-3 border" style={{ background: "var(--input)", color: "var(--foreground)", borderColor: "var(--border)" }} />
+              <button onClick={enableTwoFactor} disabled={twoFactorBusy || twoFactorCode.length !== 6} className="w-full mt-3 rounded-xl py-3 font-bold" style={{ background: "var(--primary)", color: "var(--primary-foreground)", opacity: twoFactorBusy ? .6 : 1 }}>Подтвердить и включить 2FA</button>
+            </>
+          )}
+          <p className="text-xs mt-4" style={{ color: "var(--muted-foreground)" }}>Не передавайте этот ключ или одноразовые коды другим людям.</p>
+        </section>
+      </div>
+    );
   }
 
   async function loadData() {
