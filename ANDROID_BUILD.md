@@ -1,6 +1,6 @@
 # J-Test Android build
 
-Application version: **20.12.2026.2** (versionCode 3)  
+Application version: **20.12.2026.3** (versionCode 4)  
 Question bank: **845 source records across 5 subjects**. The bank contains 22 exact duplicate questions; the app identifies and filters them in practice and answer-review screens, so students see **823 unique questions**.
 
 The Android application includes a Russian, Tajik and English interface selector and bundles the complete offline question bank in a WebView shell. The application can run the bundled study tests without an internet connection. Online bank updates use the repository's `tests.json` file. Importing PDF/DOCX files requires internet access for the document-reading libraries; TXT import works offline.
