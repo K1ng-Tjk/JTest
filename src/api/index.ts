@@ -303,10 +303,15 @@ app.use("/api/*", async (c, next) => {
     (/^\/api\/retake-requests\/[^/]+$/.test(path) && method === "PUT") ||
     (path === "/api/exam-resets" && method === "POST") ||
     (path === "/api/exam-resets" && method === "GET" && !c.req.query("userId"));
-  const managerOrAdmin = (path === "/api/tests" && ["POST"].includes(method)) ||
+  const managerOrAdmin = (path === "/api/tests" && method === "POST") ||
     (/^\/api\/tests\/[^/]+$/.test(path) && method === "PUT");
   if (adminOnly && user.role !== "admin") return c.json({ error: "Недостаточно прав" }, 403);
   if (managerOrAdmin && !["admin", "manager"].includes(user.role)) return c.json({ error: "Недостаточно прав" }, 403);
+  if (/^\/api\/tests\/[^/]+$/.test(path) && method === "PUT" && user.role === "manager") {
+    const testId = path.split("/")[3];
+    const targetTest = await d.select().from(schema.tests).where(eq(schema.tests.id, testId)).get();
+    if (!targetTest || targetTest.authorId !== user.id) return c.json({ error: "Менеджер может редактировать только собственные тесты" }, 403);
+  }
   await next();
 });
 
@@ -434,6 +439,10 @@ app.get("/api/tests/:id", async (c) => {
     
     const test = await d.select().from(schema.tests).where(eq(schema.tests.id, id)).get();
     if (!test) return c.json({ error: "Тест не найден" }, 404);
+    const viewer = c.get("authUser");
+    if (viewer.role !== "admin" && test.authorId !== viewer.id && !(test.scope === "shared" && test.status === "approved")) {
+      return c.json({ error: "Тест не найден" }, 404);
+    }
     
     const qs = await d.select().from(schema.questions).where(eq(schema.questions.testId, id));
     const questionIds = qs.map(q => q.id);
@@ -444,7 +453,6 @@ app.get("/api/tests/:id", async (c) => {
       ans = [...ans, ...qAnswers];
     }
     
-    const viewer = c.get("authUser");
     const safeAnswers = ["admin", "manager"].includes(viewer.role) ? ans : ans.map(({ isCorrect, ...answer }) => answer);
     return c.json({ test, questions: qs, answers: safeAnswers });
   } catch (e: any) {
@@ -457,7 +465,9 @@ app.post("/api/tests", async (c) => {
     const body = await c.req.json();
     const { title, description, type, scope, timeLimit, passingScore, questions: qs } = body;
     const authorId = c.get("authUser").id;
-    if (typeof title !== "string" || !title.trim() || title.length > 200 || !Array.isArray(qs) || qs.length > 1000) return c.json({ error: "Некорректное содержание теста" }, 400);
+    if (typeof title !== "string" || !title.trim() || title.length > 200 || !Array.isArray(qs) || qs.length < 1 || qs.length > 1000) return c.json({ error: "Некорректное содержание теста" }, 400);
+    if (timeLimit !== undefined && timeLimit !== null && (!Number.isInteger(timeLimit) || timeLimit < 1 || timeLimit > 1440)) return c.json({ error: "Лимит времени должен быть от 1 до 1440 минут" }, 400);
+    if (passingScore !== undefined && (!Number.isFinite(passingScore) || passingScore < 0 || passingScore > 100)) return c.json({ error: "Проходной балл должен быть от 0 до 100" }, 400);
     
     const d = db(c);
     const testId = genId();
@@ -520,8 +530,16 @@ app.put("/api/tests/:id", async (c) => {
     const body = await c.req.json();
     const d = db(c);
     
+    const existingTest = await d.select().from(schema.tests).where(eq(schema.tests.id, id)).get();
+    if (!existingTest) return c.json({ error: "Тест не найден" }, 404);
+    if (body.timeLimit !== undefined && body.timeLimit !== null && (!Number.isInteger(body.timeLimit) || body.timeLimit < 1 || body.timeLimit > 1440)) return c.json({ error: "Лимит времени должен быть от 1 до 1440 минут" }, 400);
+    if (body.passingScore !== undefined && (!Number.isFinite(body.passingScore) || body.passingScore < 0 || body.passingScore > 100)) return c.json({ error: "Проходной балл должен быть от 0 до 100" }, 400);
+    if (body.questions !== undefined && (!Array.isArray(body.questions) || body.questions.length < 1 || body.questions.length > 1000)) return c.json({ error: "Некорректный список вопросов" }, 400);
     const updates: any = { updatedAt: now() };
-    if (body.title) updates.title = body.title;
+    if (body.title !== undefined) {
+      if (typeof body.title !== "string" || !body.title.trim() || body.title.length > 200) return c.json({ error: "Некорректное название теста" }, 400);
+      updates.title = body.title.trim();
+    }
     if (body.description !== undefined) updates.description = body.description;
     if (body.timeLimit !== undefined) updates.timeLimit = body.timeLimit;
     if (body.passingScore !== undefined) updates.passingScore = body.passingScore;
@@ -644,8 +662,10 @@ app.put("/api/sessions/:id/complete", async (c) => {
       if (!Array.isArray(selected) || selected.some((v: unknown) => typeof v !== "string") || new Set(selected).size !== selected.length) {
         return c.json({ error: "Некорректный формат ответа" }, 400);
       }
-      const correctRows = await d.select({ id: schema.answers.id }).from(schema.answers).where(and(eq(schema.answers.questionId, questionId), eq(schema.answers.isCorrect, true)));
-      const correctIds = correctRows.map(a => a.id);
+      const questionAnswerRows = await d.select({ id: schema.answers.id, isCorrect: schema.answers.isCorrect }).from(schema.answers).where(eq(schema.answers.questionId, questionId));
+      const allowedIds = new Set(questionAnswerRows.map(a => a.id));
+      if (selected.some(answerId => !allowedIds.has(answerId))) return c.json({ error: "Ответ содержит вариант от другого вопроса" }, 400);
+      const correctIds = questionAnswerRows.filter(a => a.isCorrect).map(a => a.id);
       if (!correctIds.length) return c.json({ error: "В тесте обнаружен вопрос без правильного ответа" }, 409);
       if (selected.length === correctIds.length && correctIds.every(answerId => selected.includes(answerId))) correct++;
     }
