@@ -3,29 +3,38 @@
 Application version: **20.12.2026**  
 Question bank: **845 questions across 5 subjects**.
 
-The Android application loads the bundled offline test app from
-`android/app/src/main/assets/index.html`. Progress and grade history use
-Android WebView DOM storage on the device.
+The Android application bundles the complete offline question bank in a WebView shell. The application can run the bundled study tests without an internet connection. Online bank updates and importing PDF/DOCX files require internet access.
 
-## Build APK
+## Download
 
-The GitHub Actions workflow **Build J-Test Android APK** builds a debug APK
-for Android. It runs automatically when the Android project changes on branch
-`jtest-android-2026-12-20`, or can be started manually from Actions.
+After a successful GitHub Actions run, the workflow publishes a prerelease with an installable, debug-signed APK:
 
-After a successful run, download the artifact named
-`J-Test-Android-20.12.2026`. The APK is an unsigned debug build suitable for
-testing and installation after allowing installation from the chosen file
-manager. A signed release APK requires a separately configured signing key;
-never commit that key or its passwords to the repository.
+- [Latest J-Test Android releases](https://github.com/K1ng-Tjk/JTest/releases)
+- [Build workflow](https://github.com/K1ng-Tjk/JTest/actions/workflows/android-apk.yml)
+
+Open the latest release and download **app-debug.apk**. The APK is a debug build intended for exam preparation and testing. Android may ask permission to install apps from the selected browser or file manager.
+
+The Actions artifact named `J-Test-Android-20.12.2026` is also retained for 30 days.
+
+## Build and validation
+
+The workflow validates the embedded JSON, all 845 question records, answer-key references, matching-question structure, required FX/retake functionality, and inline JavaScript syntax before building.
+
+It uses JDK 17, Android SDK platform 35, Build Tools 35.0.0 and Gradle 8.9.
 
 ## Local build
 
-Install JDK 17, Android SDK platform 35, Build Tools 35.0.0 and Gradle 8.9,
-then run:
+Install JDK 17, Android SDK platform 35, Build Tools 35.0.0 and Gradle 8.9, then run:
 
 ```sh
+node scripts/validate-jtest.mjs
 gradle --no-daemon -p android assembleDebug
 ```
 
 Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Important
+
+This is an offline study app. It is not a secure server-hosted examination platform: answer keys are bundled in the APK so students can practise offline. Do not use this offline build to administer a high-stakes proctored exam. A production exam system needs authenticated server-side grading and role enforcement.
+
+The debug APK is signed with the standard debug key. A separately signed production release requires a protected signing key configured in GitHub Actions; never commit signing keys or passwords to the repository.
