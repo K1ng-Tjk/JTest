@@ -34,8 +34,8 @@ export const api = {
   deleteTest: (id: string) => request("DELETE", `/tests/${id}`),
 
   // Sessions
-  startSession: (userId: string, testId: string) =>
-    request("POST", "/sessions", { userId, testId }),
+  startSession: (userId: string, testId: string, requestedCount?: number) =>
+    request("POST", "/sessions", { userId, testId, requestedCount }),
   completeSession: (id: string, data: any) =>
     request("PUT", `/sessions/${id}/complete`, data),
   getSessions: (params?: Record<string, string>) => {
