@@ -11,8 +11,11 @@ In the GitHub repository, open **Settings → Secrets and variables → Actions*
 - `CLOUDFLARE_API_TOKEN` — token with permission to deploy Workers, update D1 migrations, and use the project's configured R2 binding.
 - `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
 - `GEMINI_API_KEY` — Gemini Developer API key created in the project owner's Google AI Studio account.
+- `SESSION_SECRET` — independent random secret with at least 32 characters; keep it stable because it encrypts administrator TOTP secrets.
 
-Then open **Actions → Deploy J-Test Cloudflare Worker → Run workflow** and run it on the `jtest-full-platform-hardening` branch. The workflow installs dependencies, applies remote D1 migrations, stores the Gemini key as a Worker secret, and deploys the Worker plus static app.
+For first-time admin provisioning only, temporarily add `ADMIN_BOOTSTRAP_TOKEN`. Follow [Administrator security setup](./ADMIN_SECURITY_SETUP.md), then remove the token after creating the first administrator.
+
+Then open **Actions → Deploy J-Test Cloudflare Worker → Run workflow** and run it on the `jtest-full-platform-hardening` branch. The workflow installs dependencies, applies remote D1 migrations, stores the Gemini and session-encryption secrets (and the optional one-time admin bootstrap token) as Worker secrets, and deploys the Worker plus static app.
 
 Do not send any of these secrets in chat or commit them to Git. The workflow transfers the Gemini key directly from GitHub Actions to Cloudflare's secret store.
 
