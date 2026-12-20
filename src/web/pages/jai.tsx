@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useStore } from "../store/useStore";
 import { api } from "../lib/api";
@@ -8,10 +8,12 @@ type Message = { role: "user" | "model"; text: string };
 
 export default function JAIPage() {
   const { lang, theme } = useStore();
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(() => { try { const saved = JSON.parse(localStorage.getItem("jtest-jai-history-v1") || "[]"); return Array.isArray(saved) ? saved.filter((m: any) => m && ["user", "model"].includes(m.role) && typeof m.text === "string").slice(-30) : []; } catch { return []; } });
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => { try { localStorage.setItem("jtest-jai-history-v1", JSON.stringify(messages.slice(-30))); } catch { /* storage may be unavailable */ } }, [messages]);
 
   const copy = {
     ru: { subtitle: "Учебный помощник на базе Gemini", welcome: "Чем помочь?", intro: "Задавай вопросы по предметам, проси объяснить тему или разобрать ошибку.", placeholder: "Напиши вопрос...", send: "Отправить", clear: "Очистить диалог", busy: "J AI отвечает...", unavailable: "Ответ не получен." },
