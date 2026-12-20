@@ -18,7 +18,7 @@ Optional model override:
 wrangler secret put GEMINI_MODEL
 ```
 
-Use a model ID enabled for the Google Gemini Developer API account. If omitted, the Worker currently defaults to `gemini-2.5-flash`.
+Use a model ID enabled for the Google Gemini Developer API account. If omitted, the Worker currently defaults to `gemini-3.8-flash`.
 
 Then deploy the Worker using the repository's normal Cloudflare deployment process. Until the secret is configured and the Worker is deployed, the UI returns a clear “not configured” response.
 
