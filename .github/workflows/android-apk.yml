@@ -10,7 +10,7 @@ on:
       - '.github/workflows/android-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -38,6 +38,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Validate question bank and application scripts
+        run: node scripts/validate-jtest.mjs
+
       - name: Build debug APK
         run: gradle --no-daemon -p android assembleDebug
 
@@ -48,3 +51,13 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish downloadable APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v20.12.2026-build${{ github.run_number }}
+          name: J-Test 20.12.2026 — Android build ${{ github.run_number }}
+          target_commitish: jtest-android-2026-12-20
+          prerelease: true
+          generate_release_notes: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk
