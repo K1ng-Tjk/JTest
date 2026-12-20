@@ -105,7 +105,7 @@ for (const [score, expected] of [[44.99,'F'],[45,'FX'],[49.99,'FX'],[50,'D'],[95
 }
 
 const logicContext = {};
-vm.runInNewContext([declaration('shuffle'), declaration('prepareQuestionForSession')].join('\\n'), logicContext);
+vm.runInNewContext([declaration('shuffle'), declaration('prepareQuestionForSession')].join('\n'), logicContext);
 for (const test of tests) for (const q of test.questions) {
   if (q.type !== 'single' && q.type !== 'multi') continue;
   const copy = logicContext.prepareQuestionForSession(q);
