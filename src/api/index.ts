@@ -819,7 +819,7 @@ app.post("/api/ai/chat", async (c) => {
     }
 
     const systemInstruction = "Ты — J AI, встроенный учебный помощник приложения J-Test. Отвечай на языке пользователя (русском, таджикском или английском), точно, понятно и по существу. Помогай изучать предметы, объясняй понятия и разбирай ошибки пошагово. Если вопрос неоднозначен, уточни. Не выдумывай факты и источники. Не утверждай, что видишь тесты, профиль или базу J-Test, если их содержание не передано в сообщении. Не проси пароли, коды подтверждения или личные данные.";
-    const model = (c.env.GEMINI_MODEL || "gemini-2.5-flash").replace(/[^a-zA-Z0-9._-]/g, "");
+    const model = (c.env.GEMINI_MODEL || "gemini-3.8-flash").replace(/[^a-zA-Z0-9._-]/g, "");
     const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
