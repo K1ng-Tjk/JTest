@@ -336,6 +336,10 @@ app.use("/api/*", async (c, next) => {
   c.set("authUser", user);
   const path = c.req.path;
   const method = c.req.method;
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Cache-Control", "no-store");
   if (user.role === "admin" && !user.adminTotpEnabled && !path.startsWith("/api/admin/2fa/")) {
     return c.json({ error: "Сначала настройте двухфакторную защиту администратора" }, 403);
   }
@@ -416,6 +420,7 @@ app.post("/api/admin/2fa/enable", async (c) => {
     const user = c.get("authUser");
     const { code } = await c.req.json();
     if (user.role !== "admin" || user.adminTotpEnabled || typeof code !== "string" || !user.adminTotpPendingSecret) return c.json({ error: "Сначала запросите секрет настройки" }, 400);
+    if (!await consumeRequestQuota(c, "totp-enroll:" + user.id, Math.floor(now() / 900) * 900, 5)) return c.json({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const secret = await decryptTotpSecret(c, user.adminTotpPendingSecret);
     if (!await verifyTotp(secret, code)) return c.json({ error: "Код не принят. Проверьте приложение-аутентификатор." }, 400);
     await db(c).update(schema.users).set({ adminTotpSecret: user.adminTotpPendingSecret, adminTotpPendingSecret: null, adminTotpEnabled: true }).where(eq(schema.users.id, user.id));
@@ -430,6 +435,7 @@ app.post("/api/admin/2fa/disable", async (c) => {
     const user = c.get("authUser");
     const { code } = await c.req.json();
     if (user.role !== "admin" || !user.adminTotpEnabled || !user.adminTotpSecret || typeof code !== "string") return c.json({ error: "Двухфакторная защита не включена" }, 400);
+    if (!await consumeRequestQuota(c, "totp-disable:" + user.id, Math.floor(now() / 900) * 900, 5)) return c.json({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const secret = await decryptTotpSecret(c, user.adminTotpSecret);
     if (!await verifyTotp(secret, code)) return c.json({ error: "Неверный код подтверждения" }, 400);
     await db(c).update(schema.users).set({ adminTotpSecret: null, adminTotpPendingSecret: null, adminTotpEnabled: false }).where(eq(schema.users.id, user.id));
