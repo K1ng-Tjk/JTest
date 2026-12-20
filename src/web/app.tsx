@@ -61,7 +61,7 @@ function App() {
           <Route path="/rating-results" component={() => <ProtectedRoute component={RatingResultsPage} />} />
           <Route path="/exam" component={() => <ProtectedRoute component={ExamPage} />} />
           <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
-          <Route path="/jai" component={() => <ProtectedRoute component={JAIPage} />} />
+          <Route path="/jai" component={() => <Layout><JAIPage /></Layout>} />
           <Route path="/profile" component={() => <ProtectedRoute component={ProfilePage} />} />
           <Route path="/settings" component={() => <ProtectedRoute component={SettingsPage} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={AdminPage} />} />
