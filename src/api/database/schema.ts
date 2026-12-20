@@ -105,3 +105,10 @@ export const retakeRequests = sqliteTable("retake_requests", {
   reviewedAt: integer("reviewed_at"),
   reviewedBy: text("reviewed_by"),
 });
+
+\nexport const authSessions = sqliteTable("auth_sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
