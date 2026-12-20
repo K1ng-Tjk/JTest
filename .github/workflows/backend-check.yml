@@ -1,0 +1,40 @@
+name: J-Test backend validation
+
+on:
+  push:
+    branches: [main, jtest-full-platform-hardening]
+    paths:
+      - 'src/api/**'
+      - 'src/web/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - '.github/workflows/backend-check.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/api/**'
+      - 'src/web/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Type check, production build and Worker dry run
+        run: bun run check
