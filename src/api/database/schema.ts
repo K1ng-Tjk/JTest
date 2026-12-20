@@ -60,6 +60,7 @@ export const testSessions = sqliteTable("test_sessions", {
   startedAt: integer("started_at").notNull(),
   completedAt: integer("completed_at"),
   answers: text("answers"),
+  questionIds: text("question_ids"),
 });
 
 export const messages = sqliteTable("messages", {
