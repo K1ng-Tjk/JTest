@@ -17,20 +17,21 @@ export default function AdminPage() {
   const [retakeRequests, setRetakeRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => { if (user?.role === "manager") setTab("tests"); loadData(); }, [user?.role]);
+
   if (user?.role !== "admin" && user?.role !== "manager") {
     return <div data-theme={theme} className="flex items-center justify-center min-h-screen">
       <p style={{ color: "var(--destructive)" }}>Нет доступа</p>
     </div>;
   }
 
-  useEffect(() => { loadData(); }, []);
-
   async function loadData() {
     setLoading(true);
+    const isAdmin = user?.role === "admin";
     const [usersRes, testsRes, retakeRes] = await Promise.all([
-      api.getUsers(),
+      isAdmin ? api.getUsers() : Promise.resolve({ users: [] }),
       api.getTests(),
-      api.getRetakeRequests({ status: "pending" }),
+      isAdmin ? api.getRetakeRequests({ status: "pending" }) : Promise.resolve({ requests: [] }),
     ]) as any[];
 
     setUsers(usersRes.users || []);
@@ -87,10 +88,12 @@ export default function AdminPage() {
   const examTests = allTests.filter((t: any) => (t.type === "exam" || t.type === "rating1" || t.type === "rating2") && t.status === "approved");
 
   const tabs = [
-    { id: "users", icon: <Users size={13} />, label: "Пользов." },
+    ...(user?.role === "admin" ? [{ id: "users", icon: <Users size={13} />, label: "Пользов." }] : []),
     { id: "tests", icon: <BookOpen size={13} />, label: "Тесты", badge: pendingTests.length },
-    { id: "retakes", icon: <RefreshCw size={13} />, label: "Пересдача", badge: retakeRequests.length },
-    { id: "exams", icon: <RotateCcw size={13} />, label: "Сброс" },
+    ...(user?.role === "admin" ? [
+      { id: "retakes", icon: <RefreshCw size={13} />, label: "Пересдача", badge: retakeRequests.length },
+      { id: "exams", icon: <RotateCcw size={13} />, label: "Сброс" },
+    ] : []),
   ];
 
   return (
