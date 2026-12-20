@@ -11,6 +11,10 @@ async function request(method: string, path: string, body?: any) {
 }
 
 export const api = {
+  // J AI
+  chatWithAI: (messages: Array<{ role: "user" | "model"; text: string }>) =>
+    request("POST", "/ai/chat", { messages }),
+
   // Auth
   login: (phone: string, password: string) =>
     request("POST", "/auth/login", { phone, password }),
