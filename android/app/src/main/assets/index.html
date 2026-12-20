@@ -318,6 +318,7 @@ const uiTranslationObserver=new MutationObserver(records=>records.forEach(r=>r.a
 uiTranslationObserver.observe(document.body,{childList:true,subtree:true});
 applyUiLanguage(savedLanguage);
 
+if(navigator.userAgent.includes('JTestAndroid'))['saveHtmlTop','exportBank','openImportTop'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.add('hidden')});
 renderHome();
 </script>
 </body>
