@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - jtest-android-2026-12-20
+      - jtest-full-platform-hardening
     paths:
       - 'android/**'
       - 'scripts/**'
