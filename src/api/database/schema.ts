@@ -114,3 +114,10 @@ export const authSessions = sqliteTable("auth_sessions", {
   createdAt: integer("created_at").notNull(),
   expiresAt: integer("expires_at").notNull(),
 });
+
+
+export const aiRateLimits = sqliteTable("ai_rate_limits", {
+  id: text("id").primaryKey(),
+  windowStart: integer("window_start").notNull(),
+  requestCount: integer("request_count").notNull().default(0),
+});
