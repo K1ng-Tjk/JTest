@@ -141,6 +141,12 @@ export default function AuthPage() {
           </form>
         </div>
 
+        <button type="button" onClick={() => navigate("/jai")}
+          className="w-full mt-4 py-3 rounded-xl font-semibold text-sm border"
+          style={{ borderColor: "var(--border)", color: "var(--primary)", background: "var(--card)" }}>
+          {lang === "ru" ? "Открыть J AI без регистрации" : lang === "tj" ? "J AI-ро бе сабти ном кушоед" : "Open J AI without registration"}
+        </button>
+
         {/* Footer */}
         <footer className="mt-8 text-center" style={{ color: "var(--muted-foreground)" }}>
           <p className="text-xs">© 2025 JTest</p>
