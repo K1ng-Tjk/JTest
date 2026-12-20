@@ -466,6 +466,8 @@ app.post("/api/tests", async (c) => {
     const { title, description, type, scope, timeLimit, passingScore, questions: qs } = body;
     const authorId = c.get("authUser").id;
     if (typeof title !== "string" || !title.trim() || title.length > 200 || !Array.isArray(qs) || qs.length < 1 || qs.length > 1000) return c.json({ error: "Некорректное содержание теста" }, 400);
+    if (!["training", "exam", "rating1", "rating2"].includes(type || "training") || !["personal", "shared"].includes(scope || "personal")) return c.json({ error: "Недопустимый тип или область публикации теста" }, 400);
+    if (qs.some((q: any) => !q || typeof q.text !== "string" || !q.text.trim() || q.text.length > 5000 || !Array.isArray(q.answers) || q.answers.length < 2 || q.answers.length > 20 || q.answers.some((a: any) => !a || typeof a.text !== "string" || !a.text.trim() || a.text.length > 2000) || !q.answers.some((a: any) => a.isCorrect === true))) return c.json({ error: "Каждый вопрос должен иметь текст, минимум два варианта и правильный ответ" }, 400);
     if (timeLimit !== undefined && timeLimit !== null && (!Number.isInteger(timeLimit) || timeLimit < 1 || timeLimit > 1440)) return c.json({ error: "Лимит времени должен быть от 1 до 1440 минут" }, 400);
     if (passingScore !== undefined && (!Number.isFinite(passingScore) || passingScore < 0 || passingScore > 100)) return c.json({ error: "Проходной балл должен быть от 0 до 100" }, 400);
     
@@ -535,6 +537,7 @@ app.put("/api/tests/:id", async (c) => {
     if (body.timeLimit !== undefined && body.timeLimit !== null && (!Number.isInteger(body.timeLimit) || body.timeLimit < 1 || body.timeLimit > 1440)) return c.json({ error: "Лимит времени должен быть от 1 до 1440 минут" }, 400);
     if (body.passingScore !== undefined && (!Number.isFinite(body.passingScore) || body.passingScore < 0 || body.passingScore > 100)) return c.json({ error: "Проходной балл должен быть от 0 до 100" }, 400);
     if (body.questions !== undefined && (!Array.isArray(body.questions) || body.questions.length < 1 || body.questions.length > 1000)) return c.json({ error: "Некорректный список вопросов" }, 400);
+    if (body.questions?.some((q: any) => !q || typeof q.text !== "string" || !q.text.trim() || q.text.length > 5000 || !Array.isArray(q.answers) || q.answers.length < 2 || q.answers.length > 20 || q.answers.some((a: any) => !a || typeof a.text !== "string" || !a.text.trim() || a.text.length > 2000) || !q.answers.some((a: any) => a.isCorrect === true))) return c.json({ error: "Каждый вопрос должен иметь текст, минимум два варианта и правильный ответ" }, 400);
     const updates: any = { updatedAt: now() };
     if (body.title !== undefined) {
       if (typeof body.title !== "string" || !body.title.trim() || body.title.length > 200) return c.json({ error: "Некорректное название теста" }, 400);
@@ -543,7 +546,13 @@ app.put("/api/tests/:id", async (c) => {
     if (body.description !== undefined) updates.description = body.description;
     if (body.timeLimit !== undefined) updates.timeLimit = body.timeLimit;
     if (body.passingScore !== undefined) updates.passingScore = body.passingScore;
-    if (body.status) updates.status = body.status;
+    if (body.status !== undefined) {
+      const actor = c.get("authUser");
+      if (actor.role !== "admin" || !["pending", "approved", "rejected"].includes(body.status)) {
+        return c.json({ error: "Только администратор может менять статус публикации теста" }, 403);
+      }
+      updates.status = body.status;
+    }
     
     await d.update(schema.tests).set(updates).where(eq(schema.tests.id, id));
     
@@ -648,11 +657,16 @@ app.put("/api/sessions/:id/complete", async (c) => {
   try {
     const id = c.req.param("id");
     const { answers } = await c.req.json();
-    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return c.json({ error: "Некорректные ответы" }, 400);
+    if (!answers || typeof answers !== "object" || Array.isArray(answers) || Object.keys(answers).length > 1000) return c.json({ error: "Некорректные ответы" }, 400);
     const d = db(c);
     const session = await d.select().from(schema.testSessions).where(eq(schema.testSessions.id, id)).get();
     if (!session) return c.json({ error: "Сессия не найдена" }, 404);
+    if (session.userId !== c.get("authUser").id) return c.json({ error: "Завершить тест может только его участник" }, 403);
     if (session.status !== "in_progress") return c.json({ error: "Тест уже завершён" }, 409);
+    const test = await d.select().from(schema.tests).where(eq(schema.tests.id, session.testId)).get();
+    if (test?.timeLimit && now() > session.startedAt + test.timeLimit * 60) {
+      return c.json({ error: "Время теста истекло. Обратитесь к администратору, если требуется пересдача." }, 408);
+    }
     const questionIds: string[] = JSON.parse(session.questionIds || "[]");
     if (!questionIds.length) return c.json({ error: "Сессия не содержит вопросов" }, 400);
     if (Object.keys(answers).some(qid => !questionIds.includes(qid))) return c.json({ error: "Ответ содержит неизвестный вопрос" }, 400);
@@ -768,6 +782,14 @@ app.get("/api/messages", async (c) => {
 app.post("/api/messages", async (c) => {
   try {
     const { chatType, senderId, receiverId, text, attachment, scheduledAt } = await c.req.json();
+    const actor = c.get("authUser");
+    if (senderId !== actor.id || !["general", "private", "admin"].includes(chatType)) return c.json({ error: "Недопустимый тип сообщения или отправитель" }, 400);
+    if (typeof text !== "string" && typeof attachment !== "string") return c.json({ error: "Сообщение не может быть пустым" }, 400);
+    if (typeof text === "string" && text.length > 5000) return c.json({ error: "Сообщение слишком длинное" }, 400);
+    if (typeof attachment === "string" && attachment.length > 2_000_000) return c.json({ error: "Вложение превышает допустимый размер" }, 400);
+    if (chatType === "private" && (typeof receiverId !== "string" || receiverId === actor.id || receiverId.length > 128)) return c.json({ error: "Укажите корректного получателя" }, 400);
+    if (chatType === "admin" && actor.role !== "admin" && actor.role !== "student" && actor.role !== "manager") return c.json({ error: "Недостаточно прав" }, 403);
+    if (scheduledAt !== undefined && scheduledAt !== null && (!Number.isInteger(scheduledAt) || scheduledAt < now() || scheduledAt > now() + 60 * 60 * 24 * 30)) return c.json({ error: "Недопустимое время отправки" }, 400);
     const d = db(c);
     
     const id = genId();
@@ -845,7 +867,11 @@ app.get("/api/exam-resets", async (c) => {
 app.post("/api/retake-requests", async (c) => {
   try {
     const { userId, testId, testType, reason } = await c.req.json();
+    const actor = c.get("authUser");
+    if (userId !== actor.id || typeof testId !== "string" || testId.length > 128 || !["exam", "rating1", "rating2"].includes(testType || "exam") || (reason !== undefined && reason !== null && (typeof reason !== "string" || reason.length > 1000))) return c.json({ error: "Некорректный запрос на пересдачу" }, 400);
     const d = db(c);
+    const targetTest = await d.select().from(schema.tests).where(eq(schema.tests.id, testId)).get();
+    if (!targetTest) return c.json({ error: "Тест не найден" }, 404);
     // Check no pending request already
     const existing = await d.select().from(schema.retakeRequests);
     const dup = existing.find(r => r.userId === userId && r.testId === testId && r.status === "pending");
