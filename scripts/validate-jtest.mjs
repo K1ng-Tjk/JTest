@@ -8,6 +8,8 @@ const state = html.match(/<script id="embedded-state" type="application\/json">(
 if (!seed || !state) throw new Error('Embedded question bank or app state is missing.');
 
 const tests = JSON.parse(seed[1]);
+const publishedBank = JSON.parse(fs.readFileSync('tests.json', 'utf8'));
+if (JSON.stringify(publishedBank) !== JSON.stringify(tests)) throw new Error('tests.json does not match the APK question bank.');
 JSON.parse(state[1]);
 if (!Array.isArray(tests) || tests.length !== 5) throw new Error(`Expected 5 subjects; found ${tests?.length ?? 'invalid'}.`);
 
@@ -71,7 +73,11 @@ for (const required of [
   "id=\"retakeTest\"",
   "function prepareQuestionForSession",
   "function persistSession",
-  "function renderMatching"
+  "function renderMatching",
+  'id="languageSelect"',
+  'const UI_TRANSLATIONS=',
+  '"tg"',
+  '"en"'
 ]) {
   if (!html.includes(required)) throw new Error(`Required feature missing: ${required}`);
 }
