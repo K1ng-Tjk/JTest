@@ -13,7 +13,9 @@ if (!Array.isArray(tests) || tests.length !== 5) throw new Error(`Expected 5 sub
 
 let total = 0;
 const ids = new Set();
-const warnings = [];\nconst signatures = new Map();\nlet duplicateQuestionCount = 0;
+const warnings = [];
+const signatures = new Map();
+let duplicateQuestionCount = 0;
 for (const test of tests) {
   if (!test.id || !test.name || !Array.isArray(test.questions)) throw new Error('Invalid subject record.');
   for (const q of test.questions) {
@@ -21,7 +23,7 @@ for (const test of tests) {
     if (!q.id || ids.has(q.id)) throw new Error(`Missing or duplicate question id: ${q.id}`);
     ids.add(q.id);
     if (typeof q.question !== 'string' || !q.question.trim()) throw new Error(`Empty question: ${q.id}`);
-    const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g, ' ').trim();
+    const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
     const signature = JSON.stringify({
       type: q.type,
       question: norm(q.question),
@@ -84,7 +86,7 @@ function declaration(name) {
     const ch = html[i];
     if (quote) {
       if (escaped) escaped = false;
-      else if (ch === '\\\\') escaped = true;
+      else if (ch === '\\') escaped = true;
       else if (ch === quote) quote = '';
       continue;
     }
@@ -114,7 +116,8 @@ for (const test of tests) for (const q of test.questions) {
   if (JSON.stringify(expectedLabels) !== JSON.stringify(actualLabels)) throw new Error(`Answer key changed after randomization: ${q.id}`);
 }
 
-console.log(`PASS: ${tests.length} subjects, ${total} source records, ${total-duplicateQuestionCount} unique questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);\nif (warnings.length) {
+console.log(`PASS: ${tests.length} subjects, ${total} source records, ${total-duplicateQuestionCount} unique questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);
+if (warnings.length) {
   console.warn(`WARNING: ${warnings.length} matching questions contain repeated left/right items and need source review:`);
   for (const warning of warnings) console.warn(' - ' + warning);
 }
