@@ -11,6 +11,8 @@ export default function AuthPage() {
   const [, navigate] = useLocation();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
 
   const [form, setForm] = useState({
     phone: "+992",
@@ -32,7 +34,7 @@ export default function AuthPage() {
     try {
       let res: any;
       if (mode === "login") {
-        res = await api.login(form.phone, form.password);
+        res = await api.login(form.phone, form.password, twoFactorChallenge ? totpCode : undefined);
       } else {
         if (!form.phone.startsWith("+992")) {
           toast.error(tr("auth.phoneHint"));
@@ -41,11 +43,15 @@ export default function AuthPage() {
         }
         res = await api.register(form);
       }
-      if (res.error) {
+      if (res.requiresTwoFactor) {
+        setTwoFactorChallenge(true);
+        toast.message("Введите шестизначный код из приложения-аутентификатора.");
+      } else if (res.error) {
         toast.error(res.error);
       } else {
         setUser(res.user);
-        navigate("/");
+        if (res.twoFactorSetupRequired) navigate("/admin");
+        else navigate("/");
       }
     } catch (e) {
       toast.error(tr("common.error"));
@@ -128,6 +134,9 @@ export default function AuthPage() {
             <Field label={tr("auth.phone")} value={form.phone} onChange={set("phone")} required
               hint={tr("auth.phoneHint")} />
             <Field label={tr("auth.password")} value={form.password} onChange={set("password")} type="password" required />
+            {twoFactorChallenge && mode === "login" && (
+              <Field label="Код двухфакторной защиты" value={totpCode} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTotpCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} required hint="Откройте приложение-аутентификатор и введите текущий 6-значный код." />
+            )}
 
             <button type="submit" disabled={loading}
               className="w-full py-3 rounded-xl font-bold text-sm mt-2 transition-all active:scale-95"
