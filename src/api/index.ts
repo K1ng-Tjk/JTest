@@ -322,13 +322,16 @@ app.put("/api/users/:id", async (c) => {
     const d = db(c);
     
     const updates: any = {};
-    if (body.firstName) updates.firstName = body.firstName;
-    if (body.lastName) updates.lastName = body.lastName;
-    if (body.middleName !== undefined) updates.middleName = body.middleName;
-    if (body.gender) updates.gender = body.gender;
-    if (body.birthDate) updates.birthDate = body.birthDate;
-    if (body.email !== undefined) updates.email = body.email;
-    if (body.photo !== undefined) updates.photo = body.photo;
+    for (const key of ["firstName", "lastName", "middleName", "gender", "birthDate", "email", "photo"]) {
+      if (body[key] !== undefined && body[key] !== null && typeof body[key] !== "string") return c.json({ error: "Некорректные данные профиля" }, 400);
+    }
+    if (body.firstName !== undefined) { if (!body.firstName.trim() || body.firstName.length > 100) return c.json({ error: "Некорректное имя" }, 400); updates.firstName = body.firstName.trim(); }
+    if (body.lastName !== undefined) { if (!body.lastName.trim() || body.lastName.length > 100) return c.json({ error: "Некорректная фамилия" }, 400); updates.lastName = body.lastName.trim(); }
+    if (body.middleName !== undefined) { if (body.middleName?.length > 100) return c.json({ error: "Отчество слишком длинное" }, 400); updates.middleName = body.middleName; }
+    if (body.gender !== undefined) { if (body.gender !== null && !["male", "female"].includes(body.gender)) return c.json({ error: "Некорректное значение пола" }, 400); updates.gender = body.gender; }
+    if (body.birthDate !== undefined) { if (body.birthDate?.length > 20) return c.json({ error: "Некорректная дата рождения" }, 400); updates.birthDate = body.birthDate; }
+    if (body.email !== undefined) { if (body.email?.length > 254 || (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email))) return c.json({ error: "Некорректный email" }, 400); updates.email = body.email; }
+    if (body.photo !== undefined) { if (body.photo?.length > 2_000_000) return c.json({ error: "Изображение слишком большое" }, 400); updates.photo = body.photo; }
     
     await d.update(schema.users).set(updates).where(eq(schema.users.id, id));
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
@@ -367,6 +370,7 @@ app.put("/api/users/:id/ban", async (c) => {
   try {
     const id = c.req.param("id");
     const { banned, reason } = await c.req.json();
+    if (typeof banned !== "boolean" || (reason !== undefined && reason !== null && (typeof reason !== "string" || reason.length > 500))) return c.json({ error: "Некорректные параметры блокировки" }, 400);
     const d = db(c);
     
     // Cannot ban admin
@@ -685,10 +689,11 @@ app.put("/api/sessions/:id/complete", async (c) => {
     }
     const totalQuestions = questionIds.length;
     const score = Math.round((correct / totalQuestions) * 100);
-    await d.update(schema.testSessions).set({
+    const completed = await d.update(schema.testSessions).set({
       score, totalQuestions, correctAnswers: correct, status: "completed",
       completedAt: now(), answers: JSON.stringify(answers),
-    }).where(eq(schema.testSessions.id, id));
+    }).where(and(eq(schema.testSessions.id, id), eq(schema.testSessions.status, "in_progress"))).returning({ id: schema.testSessions.id });
+    if (!completed.length) return c.json({ error: "Тест уже завершён" }, 409);
     return c.json({ success: true, score, totalQuestions, correctAnswers: correct });
   } catch (e: any) {
     return c.json({ error: "Не удалось завершить тест" }, 500);
@@ -917,12 +922,14 @@ app.put("/api/retake-requests/:id", async (c) => {
 
     const req = await d.select().from(schema.retakeRequests).where(eq(schema.retakeRequests.id, id)).get();
     if (!req) return c.json({ error: "Запрос не найден" }, 404);
+    if (req.status !== "pending") return c.json({ error: "Этот запрос уже рассмотрен" }, 409);
 
-    await d.update(schema.retakeRequests).set({
+    const reviewed = await d.update(schema.retakeRequests).set({
       status,
       reviewedAt: now(),
-      reviewedBy: reviewedBy || null,
-    }).where(eq(schema.retakeRequests.id, id));
+      reviewedBy,
+    }).where(and(eq(schema.retakeRequests.id, id), eq(schema.retakeRequests.status, "pending"))).returning({ id: schema.retakeRequests.id });
+    if (!reviewed.length) return c.json({ error: "Этот запрос уже рассмотрен" }, 409);
 
     // If approved — create an exam reset so user can retake
     if (status === "approved") {
