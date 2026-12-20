@@ -88,16 +88,21 @@ app.post("/api/ai/chat", async (c) => {
     const clientIp = c.req.header("CF-Connecting-IP") || "unknown";
     const ipDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientIp));
     const rateId = [...new Uint8Array(ipDigest)].map(v => v.toString(16).padStart(2, "0")).join("");
-    const windowStart = Math.floor(now() / 60) * 60;
-    const quota = await c.env.DB.prepare(
-      "INSERT INTO ai_rate_limits (id, window_start, request_count) VALUES (?, ?, 1) " +
-      "ON CONFLICT(id) DO UPDATE SET " +
-      "window_start = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN excluded.window_start ELSE ai_rate_limits.window_start END, " +
-      "request_count = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN 1 ELSE ai_rate_limits.request_count + 1 END " +
-      "WHERE ai_rate_limits.window_start < excluded.window_start OR ai_rate_limits.request_count < ? " +
-      "RETURNING request_count"
-    ).bind(rateId, windowStart, 8).first<{ request_count: number }>();
-    if (!quota) return c.json({ error: "Слишком много запросов. Подожди минуту и попробуй снова." }, 429);
+    const minuteStart = Math.floor(now() / 60) * 60;
+    const dayStart = Math.floor(now() / 86400) * 86400;
+    const consumeQuota = (id: string, windowStart: number, limit: number) =>
+      c.env.DB.prepare(
+        "INSERT INTO ai_rate_limits (id, window_start, request_count) VALUES (?, ?, 1) " +
+        "ON CONFLICT(id) DO UPDATE SET " +
+        "window_start = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN excluded.window_start ELSE ai_rate_limits.window_start END, " +
+        "request_count = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN 1 ELSE ai_rate_limits.request_count + 1 END " +
+        "WHERE ai_rate_limits.window_start < excluded.window_start OR ai_rate_limits.request_count < ? " +
+        "RETURNING request_count"
+      ).bind(id, windowStart, limit).first<{ request_count: number }>();
+    const minuteQuota = await consumeQuota(rateId + ":m", minuteStart, 8);
+    if (!minuteQuota) return c.json({ error: "Слишком много запросов. Подожди минуту и попробуй снова." }, 429);
+    const dailyQuota = await consumeQuota(rateId + ":d", dayStart, 50);
+    if (!dailyQuota) return c.json({ error: "Дневной лимит J AI для этого интернет-подключения исчерпан. Попробуй завтра." }, 429);
 
     const systemInstruction = "Ты — J AI, учебный помощник J-Test. Отвечай на языке пользователя (русском, таджикском или английском), точно, ясно и по существу. Объясняй учебные темы и ошибки пошагово. Если вопрос неоднозначен, уточни. Не выдумывай факты и источники. Не утверждай, что видишь тесты, профиль или базу J-Test, если их содержание не передано. Не проси пароли, коды подтверждения или личные данные. Соблюдай возрастную безопасность: ответы должны быть подходящими для подростков; не предоставляй сексуальный контент, подробности самоповреждения, инструкции по оружию, опасным веществам или рискованным действиям.";
     const model = (c.env.GEMINI_MODEL || "gemini-3.8-flash").replace(/[^a-zA-Z0-9._-]/g, "");
