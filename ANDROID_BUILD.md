@@ -1,6 +1,6 @@
 # J-Test Android build
 
-Application version: **20.12.2026**  
+Application version: **20.12.2026.2** (versionCode 3)  
 Question bank: **845 source records across 5 subjects**. The bank contains 22 exact duplicate questions; the app identifies and filters them in practice and answer-review screens, so students see **823 unique questions**.
 
 The Android application includes a Russian, Tajik and English interface selector and bundles the complete offline question bank in a WebView shell. The application can run the bundled study tests without an internet connection. Online bank updates use the repository's `tests.json` file. Importing PDF/DOCX files requires internet access for the document-reading libraries; TXT import works offline.
@@ -36,5 +36,7 @@ Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 ## Important
 
 This is an offline study app. It is not a secure server-hosted examination platform: answer keys are bundled in the APK so students can practise offline. Do not use this offline build to administer a high-stakes proctored exam. A production exam system needs authenticated server-side grading and role enforcement.
+
+The student APK hides HTML export, question-bank export and test-import controls. It is intended for student practice; it does not provide authenticated manager/admin accounts or two-factor authentication. The offline bank contains answer keys locally, so this build is not suitable for secure proctored examinations.
 
 The debug APK is signed with the standard debug key. A separately signed production release requires a protected signing key configured in GitHub Actions; never commit signing keys or passwords to the repository.
