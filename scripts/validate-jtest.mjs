@@ -62,8 +62,47 @@ for (const required of [
   if (!html.includes(required)) throw new Error(`Required feature missing: ${required}`);
 }
 
-console.log(`PASS: ${tests.length} subjects, ${total} questions, valid answer keys, valid JSON, JavaScript syntax, FX grade and retake flow.`);
-if (warnings.length) {
+
+function declaration(name) {
+  const start = html.indexOf(`function ${name}(`);
+  if (start < 0) throw new Error(`Missing function: ${name}`);
+  const open = html.indexOf('{', start);
+  let depth = 0, quote = '', escaped = false;
+  for (let i = open; i < html.length; i++) {
+    const ch = html[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\\\') escaped = true;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth++;
+    if (ch === '}' && --depth === 0) return html.slice(start, i + 1);
+  }
+  throw new Error(`Unclosed function: ${name}`);
+}
+
+const gradeContext = {};
+vm.runInNewContext(declaration('gradeFor'), gradeContext);
+for (const [score, expected] of [[44.99,'F'],[45,'FX'],[49.99,'FX'],[50,'D'],[95,'A']]) {
+  const actual = gradeContext.gradeFor(score).grade;
+  if (actual !== expected) throw new Error(`Grade boundary ${score}: expected ${expected}, got ${actual}`);
+}
+
+const logicContext = {};
+vm.runInNewContext([declaration('shuffle'), declaration('prepareQuestionForSession')].join('\\n'), logicContext);
+for (const test of tests) for (const q of test.questions) {
+  if (q.type !== 'single' && q.type !== 'multi') continue;
+  const copy = logicContext.prepareQuestionForSession(q);
+  const originalCorrect = Array.isArray(q.correct) ? q.correct : [q.correct];
+  const expectedLabels = originalCorrect.map(key => q.options.find(o => o.value === key).label).sort();
+  const actualLabels = (Array.isArray(copy.correct) ? copy.correct : [copy.correct])
+    .map(key => copy.options.find(o => o.value === key).label).sort();
+  if (JSON.stringify(expectedLabels) !== JSON.stringify(actualLabels)) throw new Error(`Answer key changed after randomization: ${q.id}`);
+}
+
+console.log(`PASS: ${tests.length} subjects, ${total} questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);\nif (warnings.length) {
   console.warn(`WARNING: ${warnings.length} matching questions contain repeated left/right items and need source review:`);
   for (const warning of warnings) console.warn(' - ' + warning);
 }
