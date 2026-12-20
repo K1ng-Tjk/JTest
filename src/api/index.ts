@@ -13,11 +13,23 @@ function db(c: any) {
 }
 
 function genId() {
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return crypto.randomUUID();
 }
 
 function now() {
   return Math.floor(Date.now() / 1000);
+}
+
+async function consumeRequestQuota(c: any, id: string, windowStart: number, limit: number) {
+  const row = await c.env.DB.prepare(
+    "INSERT INTO request_rate_limits (id, window_start, request_count) VALUES (?, ?, 1) " +
+    "ON CONFLICT(id) DO UPDATE SET " +
+    "window_start = CASE WHEN request_rate_limits.window_start < excluded.window_start THEN excluded.window_start ELSE request_rate_limits.window_start END, " +
+    "request_count = CASE WHEN request_rate_limits.window_start < excluded.window_start THEN 1 ELSE request_rate_limits.request_count + 1 END " +
+    "WHERE request_rate_limits.window_start < excluded.window_start OR request_rate_limits.request_count < ? " +
+    "RETURNING request_count"
+  ).bind(id, windowStart, limit).first<{ request_count: number }>();
+  return Boolean(row);
 }
 
 function legacyPasswordHash(password: string): string {
@@ -84,24 +96,15 @@ app.post("/api/ai/chat", async (c) => {
       return c.json({ error: "Слишком длинный диалог или отсутствует вопрос" }, 400);
     }
 
-    // One shared D1 counter per hashed client IP, limited to 8 requests/minute.
+    // Per-IP guest quotas: 8 requests/minute and 50 requests/UTC day.
     const clientIp = c.req.header("CF-Connecting-IP") || "unknown";
     const ipDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientIp));
     const rateId = [...new Uint8Array(ipDigest)].map(v => v.toString(16).padStart(2, "0")).join("");
     const minuteStart = Math.floor(now() / 60) * 60;
     const dayStart = Math.floor(now() / 86400) * 86400;
-    const consumeQuota = (id: string, windowStart: number, limit: number) =>
-      c.env.DB.prepare(
-        "INSERT INTO ai_rate_limits (id, window_start, request_count) VALUES (?, ?, 1) " +
-        "ON CONFLICT(id) DO UPDATE SET " +
-        "window_start = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN excluded.window_start ELSE ai_rate_limits.window_start END, " +
-        "request_count = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN 1 ELSE ai_rate_limits.request_count + 1 END " +
-        "WHERE ai_rate_limits.window_start < excluded.window_start OR ai_rate_limits.request_count < ? " +
-        "RETURNING request_count"
-      ).bind(id, windowStart, limit).first<{ request_count: number }>();
-    const minuteQuota = await consumeQuota(rateId + ":m", minuteStart, 8);
+    const minuteQuota = await consumeRequestQuota(c, "jai-minute:" + rateId, minuteStart, 8);
     if (!minuteQuota) return c.json({ error: "Слишком много запросов. Подожди минуту и попробуй снова." }, 429);
-    const dailyQuota = await consumeQuota(rateId + ":d", dayStart, 50);
+    const dailyQuota = await consumeRequestQuota(c, "jai-day:" + rateId, dayStart, 50);
     if (!dailyQuota) return c.json({ error: "Дневной лимит J AI для этого интернет-подключения исчерпан. Попробуй завтра." }, 429);
 
     const systemInstruction = "Ты — J AI, учебный помощник J-Test. Отвечай на языке пользователя (русском, таджикском или английском), точно, ясно и по существу. Объясняй учебные темы и ошибки пошагово. Если вопрос неоднозначен, уточни. Не выдумывай факты и источники. Не утверждай, что видишь тесты, профиль или базу J-Test, если их содержание не передано. Не проси пароли, коды подтверждения или личные данные. Соблюдай возрастную безопасность: ответы должны быть подходящими для подростков; не предоставляй сексуальный контент, подробности самоповреждения, инструкции по оружию, опасным веществам или рискованным действиям.";
@@ -134,6 +137,13 @@ app.post("/api/auth/register", async (c) => {
   try {
     const { phone, password, firstName, lastName, middleName, gender, birthDate, email } = await c.req.json();
     if ([phone, password, firstName, lastName].some(v => typeof v !== "string") || password.length > 256 || phone.length > 32) return c.json({ error: "Некорректные регистрационные данные" }, 400);
+    const registerIp = c.req.header("CF-Connecting-IP") || "unknown";
+    const registerDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(registerIp));
+    const registerId = [...new Uint8Array(registerDigest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    const hourStart = Math.floor(now() / 3600) * 3600;
+    if (!await consumeRequestQuota(c, "register:" + registerId, hourStart, 10)) {
+      return c.json({ error: "Слишком много попыток регистрации. Попробуйте позже." }, 429);
+    }
     
     if (!phone || !password || !firstName || !lastName || String(password).length < 12) {
       return c.json({ error: "Заполните обязательные поля. Пароль должен содержать не менее 12 символов." }, 400);
@@ -179,11 +189,22 @@ app.post("/api/auth/register", async (c) => {
 app.post("/api/auth/login", async (c) => {
   try {
     const { phone, password } = await c.req.json();
-    if (typeof phone !== "string" || typeof password !== "string" || password.length > 256) return c.json({ error: "Некорректные данные входа" }, 400);
+    if (typeof phone !== "string" || typeof password !== "string" || password.length > 256 || phone.length > 32) return c.json({ error: "Некорректные данные входа" }, 400);
+    const ip = c.req.header("CF-Connecting-IP") || "unknown";
+    const phoneKey = phone.trim();
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + ":" + phoneKey));
+    const rateKey = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    const loginWindow = Math.floor(now() / 900) * 900;
+    const ipDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+    const ipKey = [...new Uint8Array(ipDigest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    if (!await consumeRequestQuota(c, "login-ip:" + ipKey, loginWindow, 30) ||
+        !await consumeRequestQuota(c, "login-user:" + rateKey, loginWindow, 8)) {
+      return c.json({ error: "Слишком много попыток входа. Подождите 15 минут." }, 429);
+    }
     const d = db(c);
     
     const user = await d.select().from(schema.users).where(eq(schema.users.phone, phone)).get();
-    if (!user) return c.json({ error: "Пользователь не найден" }, 404);
+    if (!user) return c.json({ error: "Неверный номер или пароль" }, 401);
     if (user.isBanned) return c.json({ error: "Аккаунт заблокирован: " + (user.banReason || "") }, 403);
     
     const isBcrypt = /^\$2[aby]\$/.test(user.password);
