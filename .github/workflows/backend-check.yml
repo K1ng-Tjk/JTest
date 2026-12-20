@@ -40,6 +40,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Validate Android question bank and embedded app
         run: node scripts/validate-jtest.mjs
+      - name: API security regression guards
+        run: node scripts/check-api-security-regressions.mjs
       - name: Lint
         run: bun run lint
       - name: Type check, production build and Worker dry run
