@@ -1,0 +1,78 @@
+name: Build J-Test Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - jtest-android-2026-12-20
+    paths:
+      - 'android/**'
+      - 'scripts/**'
+      - 'tests.json'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jtest-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Validate question bank and application scripts
+        run: node scripts/validate-jtest.mjs
+
+      - name: Build debug APK
+        run: gradle --no-daemon -p android assembleDebug
+
+      - name: Verify packaged APK
+        shell: bash
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'assets/index.html'
+          unzip -p "$APK" assets/index.html > /tmp/jtest-apk-index.html
+          node -e 'const fs=require("fs");const h=fs.readFileSync("/tmp/jtest-apk-index.html","utf8");const m=h.match(/<script id="seed-data" type="application\/json">([\s\S]*?)<\/script>/);if(!m)throw Error("APK question bank missing");const t=JSON.parse(m[1]);const n=t.reduce((s,x)=>s+x.questions.length,0);if(t.length!==5||n!==845)throw Error("APK bank mismatch: "+t.length+" subjects / "+n+" records");if(!h.includes("id=\"languageSelect\"")||!h.includes("grade.grade===\x27FX\x27"))throw Error("APK required features missing");console.log("APK verified:",t.length,"subjects,",n,"question records");'
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: J-Test-Android-20.12.2026
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish downloadable APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v20.12.2026-build${{ github.run_number }}
+          name: J-Test 20.12.2026 — Android build ${{ github.run_number }}
+          target_commitish: jtest-android-2026-12-20
+          prerelease: true
+          generate_release_notes: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk
