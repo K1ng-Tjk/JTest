@@ -1,4 +1,5 @@
 name: Build J-Test Android APK
+# CI also runs on the platform-hardening delivery branch.
 
 on:
   workflow_dispatch:
