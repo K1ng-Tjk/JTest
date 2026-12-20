@@ -29,6 +29,7 @@ The React web app uses its own same-origin API route and does not need the Andro
 - No Google account or J-Test registration is required for J AI.
 - The Gemini key is sent only from the Worker to Google in the `x-goog-api-key` header.
 - The guest endpoint has D1-backed per-IP limits: 8 requests per minute and 50 requests per UTC day.
+- Login attempts are throttled per IP and phone; registration attempts are throttled per IP.
 - Each request accepts at most 10 messages, 2,000 characters per message, and 8,000 characters total.
 - Model output is capped at 1,200 tokens.
 - Chat history is stored locally on the device/browser only; it is not written to the J-Test database.
