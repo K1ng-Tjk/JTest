@@ -16,6 +16,9 @@ export const users = sqliteTable("users", {
   banReason: text("ban_reason"),
   createdAt: integer("created_at").notNull(),
   lastSeen: integer("last_seen"),
+  adminTotpSecret: text("admin_totp_secret"),
+  adminTotpPendingSecret: text("admin_totp_pending_secret"),
+  adminTotpEnabled: integer("admin_totp_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 export const tests = sqliteTable("tests", {
