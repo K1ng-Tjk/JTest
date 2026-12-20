@@ -100,7 +100,7 @@ app.post("/api/auth/login", async (c) => {
     if (!user) return c.json({ error: "Пользователь не найден" }, 404);
     if (user.isBanned) return c.json({ error: "Аккаунт заблокирован: " + (user.banReason || "") }, 403);
     
-    const isBcrypt = /^\\$2[aby]\\$/.test(user.password);
+    const isBcrypt = /^\$2[aby]\$/.test(user.password);
     const valid = isBcrypt ? await bcrypt.compare(password, user.password) : user.password === legacyPasswordHash(password);
     if (!valid) return c.json({ error: "Неверный номер или пароль" }, 401);
     if (!isBcrypt) {
