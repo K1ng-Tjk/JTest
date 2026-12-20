@@ -56,9 +56,8 @@ export default function ProfilePage() {
     toast.success(tr("common.success"));
   }
 
-  function handleLogout() {
-    logout();
-    navigate("/auth");
+  async function handleLogout() {
+    try { await api.logout(); } finally { logout(); navigate("/auth"); }
   }
 
   const roleLabel = user.role === "admin" ? "👑 Администратор" :
