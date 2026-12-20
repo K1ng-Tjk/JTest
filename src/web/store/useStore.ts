@@ -17,6 +17,7 @@ export interface User {
   photo?: string;
   role: Role;
   isBanned?: boolean;
+  adminTotpEnabled?: boolean;
   createdAt: number;
   lastSeen?: number;
 }
