@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setSupportZoom(false);
+        settings.setUserAgentString(settings.getUserAgentString() + " JTestAndroid");
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
 
