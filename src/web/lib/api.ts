@@ -16,10 +16,14 @@ export const api = {
     request("POST", "/ai/chat", { messages }),
 
   // Auth
-  login: (phone: string, password: string) =>
-    request("POST", "/auth/login", { phone, password }),
+  login: (phone: string, password: string, totp?: string) =>
+    request("POST", "/auth/login", { phone, password, totp }),
   register: (data: any) => request("POST", "/auth/register", data),
   logout: () => request("POST", "/auth/logout"),
+  setupAdmin2FA: () => request("POST", "/admin/2fa/setup"),
+  enableAdmin2FA: (code: string) => request("POST", "/admin/2fa/enable", { code }),
+  disableAdmin2FA: (code: string) => request("POST", "/admin/2fa/disable", { code }),
+  bootstrapAdmin: (data: any) => request("POST", "/auth/bootstrap-admin", data),
   updateUser: (id: string, data: any) => request("PUT", `/users/${id}`, data),
   getUsers: () => request("GET", "/users"),
   banUser: (id: string, banned: boolean, reason?: string) =>
