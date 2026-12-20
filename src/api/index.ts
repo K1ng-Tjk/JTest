@@ -44,7 +44,86 @@ function clearSession(c: any) {
   c.header("Set-Cookie", "jtest_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
 }
 
+// ===================== J AI (Gemini) =====================
+// Public guest endpoint: no Google or J-Test account is required.
+// Abuse protection is enforced in D1 before calling the paid provider.
+const jaiCorsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Cache-Control": "no-store",
+};
+app.use("/api/ai/chat", async (c, next) => {
+  await next();
+  for (const [key, value] of Object.entries(jaiCorsHeaders)) c.header(key, value);
+});
+app.options("/api/ai/chat", (c) => new Response(null, { status: 204, headers: jaiCorsHeaders }));
+
+app.post("/api/ai/chat", async (c) => {
+  try {
+    const apiKey = c.env.GEMINI_API_KEY;
+    if (!apiKey) return c.json({ error: "J AI временно не настроен. Серверный ключ Gemini ещё не подключён." }, 503);
+
+    const body = await c.req.json();
+    const messages = body?.messages;
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 10) {
+      return c.json({ error: "Некорректная история диалога" }, 400);
+    }
+    let totalChars = 0;
+    const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+    for (const message of messages) {
+      if (!message || !["user", "model"].includes(message.role) || typeof message.text !== "string") {
+        return c.json({ error: "Некорректное сообщение" }, 400);
+      }
+      const value = message.text.trim();
+      if (!value || value.length > 2000) return c.json({ error: "Сообщение должно содержать от 1 до 2000 символов" }, 400);
+      totalChars += value.length;
+      contents.push({ role: message.role, parts: [{ text: value }] });
+    }
+    if (totalChars > 8000 || contents[contents.length - 1]?.role !== "user") {
+      return c.json({ error: "Слишком длинный диалог или отсутствует вопрос" }, 400);
+    }
+
+    // One shared D1 counter per hashed client IP, limited to 8 requests/minute.
+    const clientIp = c.req.header("CF-Connecting-IP") || "unknown";
+    const ipDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientIp));
+    const rateId = [...new Uint8Array(ipDigest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    const windowStart = Math.floor(now() / 60) * 60;
+    const quota = await c.env.DB.prepare(
+      "INSERT INTO ai_rate_limits (id, window_start, request_count) VALUES (?, ?, 1) " +
+      "ON CONFLICT(id) DO UPDATE SET " +
+      "window_start = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN excluded.window_start ELSE ai_rate_limits.window_start END, " +
+      "request_count = CASE WHEN ai_rate_limits.window_start < excluded.window_start THEN 1 ELSE ai_rate_limits.request_count + 1 END " +
+      "WHERE ai_rate_limits.window_start < excluded.window_start OR ai_rate_limits.request_count < ? " +
+      "RETURNING request_count"
+    ).bind(rateId, windowStart, 8).first<{ request_count: number }>();
+    if (!quota) return c.json({ error: "Слишком много запросов. Подожди минуту и попробуй снова." }, 429);
+
+    const systemInstruction = "Ты — J AI, учебный помощник J-Test. Отвечай на языке пользователя (русском, таджикском или английском), точно, ясно и по существу. Объясняй учебные темы и ошибки пошагово. Если вопрос неоднозначен, уточни. Не выдумывай факты и источники. Не утверждай, что видишь тесты, профиль или базу J-Test, если их содержание не передано. Не проси пароли, коды подтверждения или личные данные. Соблюдай возрастную безопасность: ответы должны быть подходящими для подростков; не предоставляй сексуальный контент, подробности самоповреждения, инструкции по оружию, опасным веществам или рискованным действиям.";
+    const model = (c.env.GEMINI_MODEL || "gemini-3.8-flash").replace(/[^a-zA-Z0-9._-]/g, "");
+    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        generationConfig: { temperature: 0.5, maxOutputTokens: 1200 },
+      }),
+    });
+    if (!upstream.ok) {
+      return c.json({ error: upstream.status === 429 ? "Лимит запросов Gemini исчерпан. Попробуйте позже." : "Сервис Gemini временно недоступен." }, upstream.status === 429 ? 429 : 502);
+    }
+    const result: any = await upstream.json();
+    const answer = result?.candidates?.[0]?.content?.parts?.map((part: any) => typeof part.text === "string" ? part.text : "").join("").trim();
+    if (!answer) return c.json({ error: "Gemini не вернул текстовый ответ. Попробуйте переформулировать вопрос." }, 502);
+    return c.json({ answer });
+  } catch {
+    return c.json({ error: "Не удалось получить ответ J AI. Проверьте соединение и повторите попытку." }, 502);
+  }
+});
+
 // ===================== AUTH =====================
+
 
 app.post("/api/auth/register", async (c) => {
   try {
@@ -790,56 +869,6 @@ app.put("/api/retake-requests/:id", async (c) => {
   }
 });
 
-
-// ===================== J AI (Gemini) =====================
-// The provider key is a Worker secret and is never sent to the client.
-app.post("/api/ai/chat", async (c) => {
-  try {
-    const apiKey = c.env.GEMINI_API_KEY;
-    if (!apiKey) return c.json({ error: "J AI пока не настроен. Администратору нужно добавить серверный ключ Gemini." }, 503);
-
-    const body = await c.req.json();
-    const messages = body?.messages;
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 10) {
-      return c.json({ error: "Некорректная история диалога" }, 400);
-    }
-    let totalChars = 0;
-    const contents = [];
-    for (const message of messages) {
-      if (!message || !["user", "model"].includes(message.role) || typeof message.text !== "string") {
-        return c.json({ error: "Некорректное сообщение" }, 400);
-      }
-      const value = message.text.trim();
-      if (!value || value.length > 2000) return c.json({ error: "Сообщение должно содержать от 1 до 2000 символов" }, 400);
-      totalChars += value.length;
-      contents.push({ role: message.role, parts: [{ text: value }] });
-    }
-    if (totalChars > 8000 || contents[contents.length - 1]?.role !== "user") {
-      return c.json({ error: "Слишком длинный диалог или отсутствует вопрос" }, 400);
-    }
-
-    const systemInstruction = "Ты — J AI, встроенный учебный помощник приложения J-Test. Отвечай на языке пользователя (русском, таджикском или английском), точно, понятно и по существу. Помогай изучать предметы, объясняй понятия и разбирай ошибки пошагово. Если вопрос неоднозначен, уточни. Не выдумывай факты и источники. Не утверждай, что видишь тесты, профиль или базу J-Test, если их содержание не передано в сообщении. Не проси пароли, коды подтверждения или личные данные.";
-    const model = (c.env.GEMINI_MODEL || "gemini-3.8-flash").replace(/[^a-zA-Z0-9._-]/g, "");
-    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        generationConfig: { temperature: 0.5, maxOutputTokens: 1200 },
-      }),
-    });
-    if (!upstream.ok) {
-      return c.json({ error: upstream.status === 429 ? "Лимит запросов Gemini исчерпан. Попробуйте позже." : "Сервис Gemini временно недоступен." }, upstream.status === 429 ? 429 : 502);
-    }
-    const result: any = await upstream.json();
-    const answer = result?.candidates?.[0]?.content?.parts?.map((part: any) => typeof part.text === "string" ? part.text : "").join("").trim();
-    if (!answer) return c.json({ error: "Gemini не вернул текстовый ответ. Попробуйте переформулировать вопрос." }, 502);
-    return c.json({ answer });
-  } catch {
-    return c.json({ error: "Не удалось получить ответ J AI. Проверьте соединение и повторите попытку." }, 502);
-  }
-});
 
 export default app;
 
