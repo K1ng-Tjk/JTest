@@ -250,7 +250,7 @@ app.post("/api/auth/register", async (c) => {
     });
     
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
-    const { password: _, ...safeUser } = user!;
+    const { password: _, adminTotpSecret: __, adminTotpPendingSecret: ___, ...safeUser } = user!;
     await issueSession(c, id);
     return c.json({ user: safeUser });
   } catch (e: any) {
@@ -465,7 +465,7 @@ app.put("/api/users/:id", async (c) => {
     
     await d.update(schema.users).set(updates).where(eq(schema.users.id, id));
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
-    const { password: _, ...safeUser } = user!;
+    const { password: _, adminTotpSecret: __, adminTotpPendingSecret: ___, ...safeUser } = user!;
     return c.json({ user: safeUser });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
