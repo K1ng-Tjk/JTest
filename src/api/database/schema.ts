@@ -116,7 +116,7 @@ export const authSessions = sqliteTable("auth_sessions", {
 });
 
 
-export const aiRateLimits = sqliteTable("ai_rate_limits", {
+export const requestRateLimits = sqliteTable("request_rate_limits", {
   id: text("id").primaryKey(),
   windowStart: integer("window_start").notNull(),
   requestCount: integer("request_count").notNull().default(0),
