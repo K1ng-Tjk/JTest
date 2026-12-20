@@ -478,44 +478,65 @@ app.delete("/api/tests/:id", async (c) => {
 
 app.post("/api/sessions", async (c) => {
   try {
-    const { userId, testId } = await c.req.json();
+    const { userId, testId, requestedCount } = await c.req.json();
     const d = db(c);
-    
+    const test = await d.select().from(schema.tests).where(eq(schema.tests.id, testId)).get();
+    if (!test) return c.json({ error: "Тест не найден" }, 404);
+    const allQuestions = await d.select().from(schema.questions).where(eq(schema.questions.testId, testId));
+    if (!allQuestions.length) return c.json({ error: "В тесте нет вопросов" }, 400);
+    const count = test.type === "training"
+      ? Math.max(1, Math.min(allQuestions.length, Number.isFinite(Number(requestedCount)) ? Math.floor(Number(requestedCount)) : allQuestions.length))
+      : Math.min(25, allQuestions.length);
+    const pool = [...allQuestions];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const random = new Uint32Array(1);
+      crypto.getRandomValues(random);
+      const j = random[0] % (i + 1);
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const questionIds = pool.slice(0, count).map(q => q.id);
     const id = genId();
     await d.insert(schema.testSessions).values({
-      id,
-      userId,
-      testId,
-      status: "in_progress",
-      startedAt: now(),
-      totalQuestions: 0,
-      correctAnswers: 0,
+      id, userId, testId, status: "in_progress", startedAt: now(),
+      totalQuestions: questionIds.length, correctAnswers: 0, questionIds: JSON.stringify(questionIds),
     });
-    
-    return c.json({ sessionId: id });
+    return c.json({ sessionId: id, questionIds });
   } catch (e: any) {
-    return c.json({ error: e.message }, 500);
+    return c.json({ error: "Не удалось начать тест" }, 500);
   }
 });
 
 app.put("/api/sessions/:id/complete", async (c) => {
   try {
     const id = c.req.param("id");
-    const { score, totalQuestions, correctAnswers, answers } = await c.req.json();
+    const { answers } = await c.req.json();
+    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return c.json({ error: "Некорректные ответы" }, 400);
     const d = db(c);
-    
+    const session = await d.select().from(schema.testSessions).where(eq(schema.testSessions.id, id)).get();
+    if (!session) return c.json({ error: "Сессия не найдена" }, 404);
+    if (session.status !== "in_progress") return c.json({ error: "Тест уже завершён" }, 409);
+    const questionIds: string[] = JSON.parse(session.questionIds || "[]");
+    if (!questionIds.length) return c.json({ error: "Сессия не содержит вопросов" }, 400);
+    if (Object.keys(answers).some(qid => !questionIds.includes(qid))) return c.json({ error: "Ответ содержит неизвестный вопрос" }, 400);
+    let correct = 0;
+    for (const questionId of questionIds) {
+      const selected = answers[questionId] ?? [];
+      if (!Array.isArray(selected) || selected.some((v: unknown) => typeof v !== "string") || new Set(selected).size !== selected.length) {
+        return c.json({ error: "Некорректный формат ответа" }, 400);
+      }
+      const correctRows = await d.select({ id: schema.answers.id }).from(schema.answers).where(and(eq(schema.answers.questionId, questionId), eq(schema.answers.isCorrect, true)));
+      const correctIds = correctRows.map(a => a.id);
+      if (selected.length === correctIds.length && correctIds.every(answerId => selected.includes(answerId))) correct++;
+    }
+    const totalQuestions = questionIds.length;
+    const score = Math.round((correct / totalQuestions) * 100);
     await d.update(schema.testSessions).set({
-      score,
-      totalQuestions,
-      correctAnswers,
-      status: "completed",
-      completedAt: now(),
-      answers: JSON.stringify(answers),
+      score, totalQuestions, correctAnswers: correct, status: "completed",
+      completedAt: now(), answers: JSON.stringify(answers),
     }).where(eq(schema.testSessions.id, id));
-    
-    return c.json({ success: true });
+    return c.json({ success: true, score, totalQuestions, correctAnswers: correct });
   } catch (e: any) {
-    return c.json({ error: e.message }, 500);
+    return c.json({ error: "Не удалось завершить тест" }, 500);
   }
 });
 
