@@ -1,4 +1,5 @@
-import { FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { useStore } from "../store/useStore";
 import { api } from "../lib/api";
 import { Sparkles, Send, Trash2, Bot, User, Loader2 } from "lucide-react";
