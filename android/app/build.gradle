@@ -10,8 +10,8 @@ android {
         applicationId 'tj.jtest.app'
         minSdk 23
         targetSdk 35
-        versionCode 3
-        versionName '20.12.2026.2'
+        versionCode 4
+        versionName '20.12.2026.3'
     }
 
     compileOptions {

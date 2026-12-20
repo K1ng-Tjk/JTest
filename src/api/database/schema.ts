@@ -16,6 +16,9 @@ export const users = sqliteTable("users", {
   banReason: text("ban_reason"),
   createdAt: integer("created_at").notNull(),
   lastSeen: integer("last_seen"),
+  adminTotpSecret: text("admin_totp_secret"),
+  adminTotpPendingSecret: text("admin_totp_pending_secret"),
+  adminTotpEnabled: integer("admin_totp_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 export const tests = sqliteTable("tests", {
@@ -60,6 +63,7 @@ export const testSessions = sqliteTable("test_sessions", {
   startedAt: integer("started_at").notNull(),
   completedAt: integer("completed_at"),
   answers: text("answers"),
+  questionIds: text("question_ids"),
 });
 
 export const messages = sqliteTable("messages", {
@@ -104,4 +108,19 @@ export const retakeRequests = sqliteTable("retake_requests", {
   requestedAt: integer("requested_at").notNull(),
   reviewedAt: integer("reviewed_at"),
   reviewedBy: text("reviewed_by"),
+});
+
+
+export const authSessions = sqliteTable("auth_sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
+
+export const requestRateLimits = sqliteTable("request_rate_limits", {
+  id: text("id").primaryKey(),
+  windowStart: integer("window_start").notNull(),
+  requestCount: integer("request_count").notNull().default(0),
 });

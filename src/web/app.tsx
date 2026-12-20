@@ -16,6 +16,7 @@ import RatingPage from "./pages/rating";
 import RatingResultsPage from "./pages/ratingResults";
 import ExamPage from "./pages/exam";
 import ChatPage from "./pages/chat";
+import JAIPage from "./pages/jai";
 import ProfilePage from "./pages/profile";
 import SettingsPage from "./pages/settings";
 import AdminPage from "./pages/admin";
@@ -60,6 +61,7 @@ function App() {
           <Route path="/rating-results" component={() => <ProtectedRoute component={RatingResultsPage} />} />
           <Route path="/exam" component={() => <ProtectedRoute component={ExamPage} />} />
           <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
+          <Route path="/jai" component={() => <Layout><JAIPage /></Layout>} />
           <Route path="/profile" component={() => <ProtectedRoute component={ProfilePage} />} />
           <Route path="/settings" component={() => <ProtectedRoute component={SettingsPage} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={AdminPage} />} />

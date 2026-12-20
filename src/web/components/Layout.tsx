@@ -1,7 +1,7 @@
 import { useLocation } from "wouter";
 import { useStore } from "../store/useStore";
 import { useT } from "../lib/i18n";
-import { Home, BookOpen, Trophy, GraduationCap, MessageCircle, User } from "lucide-react";
+import { Home, BookOpen, Trophy, GraduationCap, MessageCircle, User, Sparkles } from "lucide-react";
 
 interface Props {
   children: React.ReactNode;
@@ -21,6 +21,7 @@ export default function Layout({ children }: Props) {
     { path: "/rating", icon: Trophy, label: tr("nav.rating") },
     { path: "/exam", icon: GraduationCap, label: tr("nav.exam") },
     { path: "/chat", icon: MessageCircle, label: tr("nav.chat") },
+    { path: "/jai", icon: Sparkles, label: "J AI" },
     { path: "/profile", icon: User, label: tr("nav.profile") },
   ];
 

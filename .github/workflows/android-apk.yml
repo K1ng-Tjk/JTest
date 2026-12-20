@@ -1,4 +1,5 @@
 name: Build J-Test Android APK
+# CI also runs on the platform-hardening delivery branch.
 
 on:
   workflow_dispatch:
@@ -59,7 +60,7 @@ jobs:
           test -s "$APK"
           unzip -l "$APK" | grep -q 'assets/index.html'
           unzip -p "$APK" assets/index.html > /tmp/jtest-apk-index.html
-          node -e 'const fs=require("fs");const h=fs.readFileSync("/tmp/jtest-apk-index.html","utf8");const m=h.match(/<script id="seed-data" type="application\/json">([\s\S]*?)<\/script>/);if(!m)throw Error("APK question bank missing");const t=JSON.parse(m[1]);const n=t.reduce((s,x)=>s+x.questions.length,0);if(t.length!==5||n!==845)throw Error("APK bank mismatch: "+t.length+" subjects / "+n+" records");if(!h.includes("id=\"languageSelect\"")||!h.includes("grade.grade===\x27FX\x27"))throw Error("APK required features missing");console.log("APK verified:",t.length,"subjects,",n,"question records");'
+          node -e 'const fs=require("fs");const h=fs.readFileSync("/tmp/jtest-apk-index.html","utf8");const p="<script id=\"seed-data\" type=\"application/json\">";const s=h.indexOf(p);const e=h.indexOf("</script>",s);if(s<0||e<0)throw Error("APK question bank missing");const t=JSON.parse(h.slice(s+p.length,e));const n=t.reduce((a,x)=>a+x.questions.length,0);if(t.length!==5||n!==845)throw Error("APK bank mismatch: "+t.length+" subjects / "+n+" records");if(!h.includes("id=\"languageSelect\"")||!h.includes("grade.grade===\x27FX\x27"))throw Error("APK required features missing");console.log("APK verified:",t.length,"subjects,",n,"question records");'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
