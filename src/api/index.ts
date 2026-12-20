@@ -495,6 +495,8 @@ app.post("/api/sessions", async (c) => {
     const d = db(c);
     const test = await d.select().from(schema.tests).where(eq(schema.tests.id, testId)).get();
     if (!test) return c.json({ error: "Тест не найден" }, 404);
+    const actor = c.get("authUser");
+    if (test.authorId !== actor.id && !(test.scope === "shared" && test.status === "approved") && !["admin", "manager"].includes(actor.role)) return c.json({ error: "Тест недоступен" }, 404);
     const allQuestions = await d.select().from(schema.questions).where(eq(schema.questions.testId, testId));
     if (!allQuestions.length) return c.json({ error: "В тесте нет вопросов" }, 400);
     const count = test.type === "training"
@@ -539,6 +541,7 @@ app.put("/api/sessions/:id/complete", async (c) => {
       }
       const correctRows = await d.select({ id: schema.answers.id }).from(schema.answers).where(and(eq(schema.answers.questionId, questionId), eq(schema.answers.isCorrect, true)));
       const correctIds = correctRows.map(a => a.id);
+      if (!correctIds.length) return c.json({ error: "В тесте обнаружен вопрос без правильного ответа" }, 409);
       if (selected.length === correctIds.length && correctIds.every(answerId => selected.includes(answerId))) correct++;
     }
     const totalQuestions = questionIds.length;
