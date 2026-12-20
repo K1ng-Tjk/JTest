@@ -8,6 +8,7 @@ on:
     paths:
       - 'android/**'
       - 'scripts/**'
+      - 'tests.json'
       - '.github/workflows/android-apk.yml'
 
 permissions:
