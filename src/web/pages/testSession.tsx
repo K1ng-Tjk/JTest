@@ -74,16 +74,21 @@ export default function TestSessionPage() {
       ? (urlLimit > 0 ? Math.min(urlLimit, allQuestions.length) : allQuestions.length)
       : Math.min(DEFAULT_COUNT, allQuestions.length);
 
-    allQuestions = allQuestions.slice(0, limit);
+    const sessRes: any = await api.startSession(user!.id, testId!, limit);
+    if (sessRes.error || !sessRes.sessionId || !Array.isArray(sessRes.questionIds)) {
+      toast.error(sessRes.error || "Не удалось создать сессию теста");
+      navigate(-1 as any);
+      setLoading(false);
+      return;
+    }
+    const chosenIds = new Set(sessRes.questionIds);
+    allQuestions = allQuestions.filter(q => chosenIds.has(q.id));
     setQuestions(allQuestions);
+    setSessionId(sessRes.sessionId);
 
     // Время: тренировка — без лимита (null), остальные — 30 мин или кастом
     const customTime = res.test.timeLimit ? res.test.timeLimit * 60 : DEFAULT_TIME;
-    setTimeLeft(isTraining ? null : customTime); // null = нет таймера для тренировки
-
-    const sessRes: any = await api.startSession(user!.id, testId!);
-    if (sessRes.sessionId) setSessionId(sessRes.sessionId);
-    setLoading(false);
+    setTimeLeft(isTraining ? null : customTime);
   }
 
   function toggleAnswer(qId: string, aId: string, isSingle: boolean) {
@@ -114,22 +119,16 @@ export default function TestSessionPage() {
     if (!sessionId || !user || finished) return;
     setFinished(true);
 
-    let correct = 0;
-    for (const q of questions) {
-      const sel = selected[q.id] || [];
-      const correctIds = q.answers.filter(a => a.isCorrect).map(a => a.id);
-      if (q.type === "single") {
-        if (sel.length === 1 && correctIds.includes(sel[0])) correct++;
-      } else {
-        if (correctIds.every(id => sel.includes(id)) && sel.every(id => correctIds.includes(id))) correct++;
-      }
+    const graded: any = await api.completeSession(sessionId, { answers: selected });
+    if (graded.error) {
+      setFinished(false);
+      toast.error(graded.error);
+      return;
     }
-
-    const score = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
-    await api.completeSession(sessionId, {
-      score, totalQuestions: questions.length, correctAnswers: correct, answers: selected,
-    });
-    setResult({ score, correct, total: questions.length, passed: score >= parseFloat(String(test?.passingScore || 60)) });
+    const score = Number(graded.score);
+    const correct = Number(graded.correctAnswers);
+    const total = Number(graded.totalQuestions);
+    setResult({ score, correct, total, passed: score >= parseFloat(String(test?.passingScore || 60)) });
   }
 
   if (loading) return (
