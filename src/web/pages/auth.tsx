@@ -135,7 +135,7 @@ export default function AuthPage() {
               hint={tr("auth.phoneHint")} />
             <Field label={tr("auth.password")} value={form.password} onChange={set("password")} type="password" required />
             {twoFactorChallenge && mode === "login" && (
-              <Field label="Код двухфакторной защиты" value={totpCode} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTotpCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} required hint="Откройте приложение-аутентификатор и введите текущий 6-значный код." />
+              <Field label="Код двухфакторной защиты" value={totpCode} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))} required hint="Откройте приложение-аутентификатор и введите текущий 6-значный код." />
             )}
 
             <button type="submit" disabled={loading}
