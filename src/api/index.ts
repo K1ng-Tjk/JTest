@@ -5,7 +5,7 @@ import * as schema from "./database/schema";
 import { createId } from "@paralleldrive/cuid2";
 import bcrypt from "bcryptjs";
 
-type Env = { DB: D1Database };
+type Env = { DB: D1Database; SESSION_SECRET?: string };
 const app = new Hono<{ Bindings: Env }>();
 
 function db(c: any) {
@@ -20,15 +20,28 @@ function now() {
   return Math.floor(Date.now() / 1000);
 }
 
-function hashPassword(password: string): string {
-  // Simple hash - in production use bcrypt
+function legacyPasswordHash(password: string): string {
   let hash = 0;
   for (let i = 0; i < password.length; i++) {
-    const char = password.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
+    hash = ((hash << 5) - hash) + password.charCodeAt(i);
+    hash |= 0;
   }
   return Math.abs(hash).toString(16) + password.length.toString(16) + "jtest";
+}
+
+async function issueSession(c: any, userId: string) {
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+  const d = db(c);
+  await d.insert(schema.authSessions).values({
+    id: tokenHash, userId, createdAt: now(), expiresAt: now() + 60 * 60 * 24 * 14,
+  });
+  c.header("Set-Cookie", `jtest_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=1209600`);
+}
+
+function clearSession(c: any) {
+  c.header("Set-Cookie", "jtest_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
 }
 
 // ===================== AUTH =====================
@@ -37,8 +50,8 @@ app.post("/api/auth/register", async (c) => {
   try {
     const { phone, password, firstName, lastName, middleName, gender, birthDate, email } = await c.req.json();
     
-    if (!phone || !password || !firstName || !lastName) {
-      return c.json({ error: "Заполните все обязательные поля" }, 400);
+    if (!phone || !password || !firstName || !lastName || String(password).length < 12) {
+      return c.json({ error: "Заполните обязательные поля. Пароль должен содержать не менее 12 символов." }, 400);
     }
     
     if (!phone.startsWith("+992")) {
@@ -52,7 +65,7 @@ app.post("/api/auth/register", async (c) => {
     }
     
     const id = genId();
-    const hashedPwd = hashPassword(password);
+    const hashedPwd = await bcrypt.hash(password, 12);
     
     await d.insert(schema.users).values({
       id,
@@ -71,6 +84,7 @@ app.post("/api/auth/register", async (c) => {
     
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
     const { password: _, ...safeUser } = user!;
+    await issueSession(c, id);
     return c.json({ user: safeUser });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
@@ -82,42 +96,74 @@ app.post("/api/auth/login", async (c) => {
     const { phone, password } = await c.req.json();
     const d = db(c);
     
-    // Admin hardcoded
-    if (phone === "+992917971000" && password === "Jovid2004.") {
-      let admin = await d.select().from(schema.users).where(eq(schema.users.phone, "+992917971000")).get();
-      if (!admin) {
-        const adminId = "admin_" + genId();
-        await d.insert(schema.users).values({
-          id: adminId,
-          phone: "+992917971000",
-          password: hashPassword("Jovid2004."),
-          firstName: "Човидон",
-          lastName: "Исмоилзода",
-          middleName: "Нурулло",
-          gender: "male",
-          role: "admin",
-          createdAt: now(),
-          lastSeen: now(),
-        });
-        admin = await d.select().from(schema.users).where(eq(schema.users.id, adminId)).get();
-      }
-      const { password: _, ...safeAdmin } = admin!;
-      return c.json({ user: safeAdmin });
-    }
-    
     const user = await d.select().from(schema.users).where(eq(schema.users.phone, phone)).get();
     if (!user) return c.json({ error: "Пользователь не найден" }, 404);
     if (user.isBanned) return c.json({ error: "Аккаунт заблокирован: " + (user.banReason || "") }, 403);
     
-    const hashedPwd = hashPassword(password);
-    if (user.password !== hashedPwd) return c.json({ error: "Неверный пароль" }, 401);
+    const isBcrypt = /^\\$2[aby]\\$/.test(user.password);
+    const valid = isBcrypt ? await bcrypt.compare(password, user.password) : user.password === legacyPasswordHash(password);
+    if (!valid) return c.json({ error: "Неверный номер или пароль" }, 401);
+    if (!isBcrypt) {
+      const upgraded = await bcrypt.hash(password, 12);
+      await d.update(schema.users).set({ password: upgraded }).where(eq(schema.users.id, user.id));
+    }
     
     await d.update(schema.users).set({ lastSeen: now() }).where(eq(schema.users.id, user.id));
     const { password: _, ...safeUser } = user;
+    await issueSession(c, user.id);
     return c.json({ user: safeUser });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
   }
+});
+
+
+// Server-side session authentication. All API routes below this point require a valid session.
+app.post("/api/auth/logout", async (c) => {
+  const token = (c.req.header("Cookie") || "").split(";").map(v => v.trim()).find(v => v.startsWith("jtest_session="))?.slice("jtest_session=".length);
+  if (token) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    await db(c).delete(schema.authSessions).where(eq(schema.authSessions.id, tokenHash));
+  }
+  clearSession(c);
+  return c.json({ success: true });
+});
+
+app.use("/api/*", async (c, next) => {
+  if (c.req.path === "/api/auth/login" || c.req.path === "/api/auth/register" || c.req.path === "/api/auth/logout") return next();
+  const token = (c.req.header("Cookie") || "").split(";").map(v => v.trim()).find(v => v.startsWith("jtest_session="))?.slice("jtest_session=".length);
+  if (!token) return c.json({ error: "Требуется вход в аккаунт" }, 401);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+  const d = db(c);
+  const session = await d.select().from(schema.authSessions).where(eq(schema.authSessions.id, tokenHash)).get();
+  if (!session || session.expiresAt <= now()) {
+    if (session) await d.delete(schema.authSessions).where(eq(schema.authSessions.id, tokenHash));
+    clearSession(c);
+    return c.json({ error: "Сессия истекла. Войдите снова." }, 401);
+  }
+  const user = await d.select().from(schema.users).where(eq(schema.users.id, session.userId)).get();
+  if (!user || user.isBanned) {
+    await d.delete(schema.authSessions).where(eq(schema.authSessions.id, tokenHash));
+    clearSession(c);
+    return c.json({ error: "Доступ к аккаунту запрещён" }, 403);
+  }
+  c.set("authUser" as never, user as never);
+  const path = c.req.path;
+  const method = c.req.method;
+  const adminOnly = (path === "/api/users" && method === "GET") ||
+    (/^\\/api\\/users\\/[^/]+\\/(ban|role)$/.test(path)) ||
+    (/^\\/api\\/tests\\/[^/]+$/.test(path) && method === "DELETE") ||
+    (path === "/api/retake-requests" && method === "GET" && !c.req.query("userId")) ||
+    (/^\\/api\\/retake-requests\\/[^/]+$/.test(path) && method === "PUT") ||
+    (path === "/api/exam-resets" && method === "POST") ||
+    (path === "/api/exam-resets" && method === "GET" && !c.req.query("userId"));
+  const managerOrAdmin = (path === "/api/tests" && ["POST"].includes(method)) ||
+    (/^\\/api\\/tests\\/[^/]+$/.test(path) && method === "PUT");
+  if (adminOnly && user.role !== "admin") return c.json({ error: "Недостаточно прав" }, 403);
+  if (managerOrAdmin && !["admin", "manager"].includes(user.role)) return c.json({ error: "Недостаточно прав" }, 403);
+  await next();
 });
 
 app.put("/api/users/:id", async (c) => {
