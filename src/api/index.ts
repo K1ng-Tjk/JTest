@@ -6,7 +6,7 @@ import { createId } from "@paralleldrive/cuid2";
 import bcrypt from "bcryptjs";
 
 type Env = { DB: D1Database; SESSION_SECRET?: string };
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { authUser: typeof schema.users.$inferSelect } }>();
 
 function db(c: any) {
   return drizzle(c.env.DB, { schema });
@@ -149,9 +149,40 @@ app.use("/api/*", async (c, next) => {
     clearSession(c);
     return c.json({ error: "Доступ к аккаунту запрещён" }, 403);
   }
-  c.set("authUser" as never, user as never);
+  c.set("authUser", user);
   const path = c.req.path;
   const method = c.req.method;
+  if (path.startsWith("/api/users/") && method === "PUT" && !path.endsWith("/ban") && !path.endsWith("/role")) {
+    const targetId = path.split("/")[3];
+    if (targetId !== user.id && user.role !== "admin") return c.json({ error: "Можно изменять только свой профиль" }, 403);
+  }
+  if (path === "/api/sessions" && method === "GET") {
+    const requestedUser = c.req.query("userId");
+    if (user.role !== "admin" && requestedUser !== user.id) return c.json({ error: "Нет доступа к чужой истории" }, 403);
+  }
+  if (path.startsWith("/api/sessions/") && path !== "/api/sessions" && user.role !== "admin") {
+    const sessionId = path.split("/")[3];
+    const owned = await d.select().from(schema.testSessions).where(eq(schema.testSessions.id, sessionId)).get();
+    if (!owned || owned.userId !== user.id) return c.json({ error: "Сессия не найдена" }, 404);
+  }
+  if (path === "/api/retake-requests" && method === "GET" && user.role !== "admin") {
+    if (c.req.query("userId") !== user.id) return c.json({ error: "Нет доступа к чужим запросам" }, 403);
+  }
+  if (path === "/api/messages" && method === "GET" && c.req.query("userId") !== user.id) {
+    return c.json({ error: "Нет доступа к чужим сообщениям" }, 403);
+  }
+  if (path.startsWith("/api/messages/") && method === "DELETE" && user.role !== "admin") {
+    const message = await d.select().from(schema.messages).where(eq(schema.messages.id, path.split("/")[3])).get();
+    if (!message || (message.senderId !== user.id && message.receiverId !== user.id)) return c.json({ error: "Сообщение не найдено" }, 404);
+  }
+  if (method === "POST" && ["/api/sessions", "/api/retake-requests"].includes(path)) {
+    const payload = await c.req.raw.clone().json().catch(() => ({})) as { userId?: string };
+    if (payload.userId !== user.id) return c.json({ error: "Недопустимый пользователь" }, 403);
+  }
+  if (path === "/api/messages" && method === "POST") {
+    const payload = await c.req.raw.clone().json().catch(() => ({})) as { senderId?: string };
+    if (payload.senderId !== user.id) return c.json({ error: "Отправитель не совпадает с сессией" }, 403);
+  }
   const adminOnly = (path === "/api/users" && method === "GET") ||
     (/^\/api\/users\/[^/]+\/(ban|role)$/.test(path)) ||
     (/^\/api\/tests\/[^/]+$/.test(path) && method === "DELETE") ||
