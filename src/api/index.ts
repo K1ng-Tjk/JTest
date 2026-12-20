@@ -153,14 +153,14 @@ app.use("/api/*", async (c, next) => {
   const path = c.req.path;
   const method = c.req.method;
   const adminOnly = (path === "/api/users" && method === "GET") ||
-    (/^\\/api\\/users\\/[^/]+\\/(ban|role)$/.test(path)) ||
-    (/^\\/api\\/tests\\/[^/]+$/.test(path) && method === "DELETE") ||
+    (/^\/api\/users\/[^/]+\/(ban|role)$/.test(path)) ||
+    (/^\/api\/tests\/[^/]+$/.test(path) && method === "DELETE") ||
     (path === "/api/retake-requests" && method === "GET" && !c.req.query("userId")) ||
-    (/^\\/api\\/retake-requests\\/[^/]+$/.test(path) && method === "PUT") ||
+    (/^\/api\/retake-requests\/[^/]+$/.test(path) && method === "PUT") ||
     (path === "/api/exam-resets" && method === "POST") ||
     (path === "/api/exam-resets" && method === "GET" && !c.req.query("userId"));
   const managerOrAdmin = (path === "/api/tests" && ["POST"].includes(method)) ||
-    (/^\\/api\\/tests\\/[^/]+$/.test(path) && method === "PUT");
+    (/^\/api\/tests\/[^/]+$/.test(path) && method === "PUT");
   if (adminOnly && user.role !== "admin") return c.json({ error: "Недостаточно прав" }, 403);
   if (managerOrAdmin && !["admin", "manager"].includes(user.role)) return c.json({ error: "Недостаточно прав" }, 403);
   await next();
@@ -222,7 +222,7 @@ app.put("/api/users/:id/ban", async (c) => {
     
     // Cannot ban admin
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
-    if (user?.phone === "+992917971000") {
+    if (user?.role === "admin") {
       return c.json({ error: "Нельзя заблокировать администратора" }, 403);
     }
     
@@ -240,7 +240,7 @@ app.put("/api/users/:id/role", async (c) => {
     const d = db(c);
     
     const user = await d.select().from(schema.users).where(eq(schema.users.id, id)).get();
-    if (user?.phone === "+992917971000") {
+    if (user?.role === "admin") {
       return c.json({ error: "Нельзя изменить роль администратора" }, 403);
     }
     
