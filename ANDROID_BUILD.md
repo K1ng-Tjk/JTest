@@ -1,7 +1,7 @@
 # J-Test Android build
 
 Application version: **20.12.2026**  
-Question bank: **845 questions across 5 subjects**.
+Question bank: **845 source records across 5 subjects**. The bank contains 22 exact duplicate questions; the app identifies and filters them in practice and answer-review screens, so students see **823 unique questions**.
 
 The Android application bundles the complete offline question bank in a WebView shell. The application can run the bundled study tests without an internet connection. Online bank updates and importing PDF/DOCX files require internet access.
 
@@ -18,7 +18,7 @@ The Actions artifact named `J-Test-Android-20.12.2026` is also retained for 30 d
 
 ## Build and validation
 
-The workflow validates the embedded JSON, all 845 question records, answer-key references, matching-question structure, required FX/retake functionality, and inline JavaScript syntax before building.
+The workflow validates the embedded JSON, all 845 question records, answer-key references, duplicate-question signatures, matching-question structure, grade boundaries (including FX), answer randomization, retake wiring, and inline JavaScript syntax before building.
 
 It uses JDK 17, Android SDK platform 35, Build Tools 35.0.0 and Gradle 8.9.
 
