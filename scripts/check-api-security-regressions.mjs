@@ -20,7 +20,7 @@ const checks = [
   ['exam resets are admin-only', /path === "\/api\/exam-resets" && method === "POST" && user\.role !== "admin"/],
   ['retake review is admin-only', /path === "\/api\/retake-requests" && method === "GET" && !c\.req\.query\("userId"\)/],
   ['retake review is single-transition', /eq\(schema\.retakeRequests\.status, "pending"\)/],
-  ['user API responses exclude password and TOTP secrets', /adminTotpSecret: __, adminTotpPendingSecret: ___, \.\.\.safeUser/g],
+  ['user API responses exclude password and TOTP secrets', /adminTotpSecret: __, adminTotpPendingSecret: ___, \.\.\.safeUser/],
 ];
 
 for (const [label, pattern] of checks) {
