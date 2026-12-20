@@ -184,6 +184,26 @@ app.post("/api/ai/chat", async (c) => {
 
 // ===================== AUTH =====================
 
+// One-time first-admin bootstrap. Disabled unless a long random secret is configured.
+app.post("/api/auth/bootstrap-admin", async (c) => {
+  try {
+    const { token, phone, password, firstName, lastName } = await c.req.json();
+    if (!c.env.ADMIN_BOOTSTRAP_TOKEN || typeof token !== "string" || token !== c.env.ADMIN_BOOTSTRAP_TOKEN) return c.json({ error: "Недействительный токен первоначальной настройки" }, 403);
+    if (typeof phone !== "string" || !/^\+992\d{9}$/.test(phone) || typeof password !== "string" || password.length < 14 || password.length > 256 || typeof firstName !== "string" || !firstName.trim() || firstName.length > 100 || typeof lastName !== "string" || !lastName.trim() || lastName.length > 100) return c.json({ error: "Проверьте номер, имя и пароль (не менее 14 символов)" }, 400);
+    const ip = c.req.header("CF-Connecting-IP") || "unknown";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+    const key = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+    if (!await consumeRequestQuota(c, "admin-bootstrap:" + key, Math.floor(now() / 3600) * 3600, 3)) return c.json({ error: "Превышен лимит первоначальной настройки" }, 429);
+    const d = db(c);
+    const admins = await d.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, "admin"));
+    if (admins.length) return c.json({ error: "Первый администратор уже создан. Bootstrap закрыт." }, 409);
+    const id = genId();
+    await d.insert(schema.users).values({ id, phone, password: await bcrypt.hash(password, 12), firstName: firstName.trim(), lastName: lastName.trim(), role: "admin", createdAt: now(), lastSeen: now(), adminTotpEnabled: false });
+    return c.json({ success: true, message: "Первый администратор создан. Войдите и сразу включите двухфакторную защиту." }, 201);
+  } catch {
+    return c.json({ error: "Не удалось создать первого администратора" }, 500);
+  }
+});
 
 app.post("/api/auth/register", async (c) => {
   try {
@@ -295,7 +315,7 @@ app.post("/api/auth/logout", async (c) => {
 });
 
 app.use("/api/*", async (c, next) => {
-  if (c.req.path === "/api/auth/login" || c.req.path === "/api/auth/register" || c.req.path === "/api/auth/logout") return next();
+  if (c.req.path === "/api/auth/login" || c.req.path === "/api/auth/register" || c.req.path === "/api/auth/logout" || c.req.path === "/api/auth/bootstrap-admin") return next();
   const token = (c.req.header("Cookie") || "").split(";").map(v => v.trim()).find(v => v.startsWith("jtest_session="))?.slice("jtest_session=".length);
   if (!token) return c.json({ error: "Требуется вход в аккаунт" }, 401);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -373,6 +393,50 @@ app.use("/api/*", async (c, next) => {
     if (!targetTest || targetTest.authorId !== user.id) return c.json({ error: "Менеджер может редактировать только собственные тесты" }, 403);
   }
   await next();
+});
+
+// Administrator TOTP enrollment and recovery controls.
+app.post("/api/admin/2fa/setup", async (c) => {
+  try {
+    const user = c.get("authUser");
+    if (user.role !== "admin" || user.adminTotpEnabled) return c.json({ error: "Настройка недоступна" }, 403);
+    const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+    const encrypted = await encryptTotpSecret(c, secret);
+    await db(c).update(schema.users).set({ adminTotpPendingSecret: encrypted }).where(eq(schema.users.id, user.id));
+    const label = encodeURIComponent("J-Test:" + user.phone);
+    const uri = "otpauth://totp/" + label + "?secret=" + secret + "&issuer=J-Test&algorithm=SHA1&digits=6&period=30";
+    return c.json({ secret, otpauthUri: uri });
+  } catch {
+    return c.json({ error: "Не удалось подготовить двухфакторную защиту. Проверьте SESSION_SECRET." }, 503);
+  }
+});
+
+app.post("/api/admin/2fa/enable", async (c) => {
+  try {
+    const user = c.get("authUser");
+    const { code } = await c.req.json();
+    if (user.role !== "admin" || user.adminTotpEnabled || typeof code !== "string" || !user.adminTotpPendingSecret) return c.json({ error: "Сначала запросите секрет настройки" }, 400);
+    const secret = await decryptTotpSecret(c, user.adminTotpPendingSecret);
+    if (!await verifyTotp(secret, code)) return c.json({ error: "Код не принят. Проверьте приложение-аутентификатор." }, 400);
+    await db(c).update(schema.users).set({ adminTotpSecret: user.adminTotpPendingSecret, adminTotpPendingSecret: null, adminTotpEnabled: true }).where(eq(schema.users.id, user.id));
+    return c.json({ success: true });
+  } catch {
+    return c.json({ error: "Не удалось включить двухфакторную защиту" }, 500);
+  }
+});
+
+app.post("/api/admin/2fa/disable", async (c) => {
+  try {
+    const user = c.get("authUser");
+    const { code } = await c.req.json();
+    if (user.role !== "admin" || !user.adminTotpEnabled || !user.adminTotpSecret || typeof code !== "string") return c.json({ error: "Двухфакторная защита не включена" }, 400);
+    const secret = await decryptTotpSecret(c, user.adminTotpSecret);
+    if (!await verifyTotp(secret, code)) return c.json({ error: "Неверный код подтверждения" }, 400);
+    await db(c).update(schema.users).set({ adminTotpSecret: null, adminTotpPendingSecret: null, adminTotpEnabled: false }).where(eq(schema.users.id, user.id));
+    return c.json({ success: true });
+  } catch {
+    return c.json({ error: "Не удалось отключить двухфакторную защиту" }, 500);
+  }
 });
 
 app.put("/api/users/:id", async (c) => {
