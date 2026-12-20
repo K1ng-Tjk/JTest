@@ -2,6 +2,23 @@
 
 This document is the acceptance checklist for the full J-Test release. A feature is not complete until its server-side behavior, UI, migration, automated tests, and Android/web delivery are verified.
 
+## Current implementation status (2026-12-20)
+
+Implemented on `jtest-full-platform-hardening` and covered by the backend CI type-check/build/Worker dry-run:
+- Server-issued HttpOnly/Secure/SameSite sessions, logout/revocation, bcrypt password hashing with legacy-hash upgrade, and login/registration throttling.
+- Server-side question selection and grading, answer-to-question validation, time-limit enforcement, and one-time session finalization.
+- Ownership checks for manager test editing, private-test reads, profile fields, and retake workflows.
+- Administrator TOTP enrollment/login challenge with encrypted secret storage, plus a one-time first-admin bootstrap endpoint.
+- J AI guest endpoint and Cloudflare deployment workflow.
+
+Not yet production-accepted:
+- No deployed Cloudflare Worker/D1 environment has been verified; production migrations and Gemini requests remain untested.
+- TOTP recovery codes, password/account recovery, complete audit logging, and a full endpoint authorization matrix remain outstanding.
+- No real-device Android installation/flow test or production signing has been completed.
+- The current APK is a debug build; it is not a production-signed release.
+
+Do not interpret the checklist below as complete merely because a feature exists in source. Mark an item complete only after production integration and the required tests/manual verification.
+
 ## Release principles
 - Preserve the five-subject question bank and A–F/FX grading, including full retake after FX.
 - Preserve autosave, per-result history deletion, readable answer explanations (including matching questions), correct answer shuffling, Russian/Tajik/English UI, duplicate detection, online bank updates, and offline student practice.
