@@ -118,6 +118,6 @@ for (const test of tests) for (const q of test.questions) {
 
 console.log(`PASS: ${tests.length} subjects, ${total} source records, ${total-duplicateQuestionCount} unique questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);
 if (warnings.length) {
-  console.warn(`WARNING: ${warnings.length} matching questions contain repeated left/right items and need source review:`);
+  console.warn(`WARNING: ${warnings.length} data-quality warnings (duplicate questions or ambiguous matching pairs):`);
   for (const warning of warnings) console.warn(' - ' + warning);
 }
