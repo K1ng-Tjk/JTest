@@ -3,6 +3,7 @@ const BASE = "/api";
 async function request(method: string, path: string, body?: any) {
   const res = await fetch(BASE + path, {
     method,
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -14,6 +15,7 @@ export const api = {
   login: (phone: string, password: string) =>
     request("POST", "/auth/login", { phone, password }),
   register: (data: any) => request("POST", "/auth/register", data),
+  logout: () => request("POST", "/auth/logout"),
   updateUser: (id: string, data: any) => request("PUT", `/users/${id}`, data),
   getUsers: () => request("GET", "/users"),
   banUser: (id: string, banned: boolean, reason?: string) =>
