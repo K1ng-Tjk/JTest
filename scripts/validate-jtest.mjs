@@ -13,7 +13,7 @@ if (!Array.isArray(tests) || tests.length !== 5) throw new Error(`Expected 5 sub
 
 let total = 0;
 const ids = new Set();
-const warnings = [];
+const warnings = [];\nconst signatures = new Map();\nlet duplicateQuestionCount = 0;
 for (const test of tests) {
   if (!test.id || !test.name || !Array.isArray(test.questions)) throw new Error('Invalid subject record.');
   for (const q of test.questions) {
@@ -21,6 +21,18 @@ for (const test of tests) {
     if (!q.id || ids.has(q.id)) throw new Error(`Missing or duplicate question id: ${q.id}`);
     ids.add(q.id);
     if (typeof q.question !== 'string' || !q.question.trim()) throw new Error(`Empty question: ${q.id}`);
+    const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g, ' ').trim();
+    const signature = JSON.stringify({
+      type: q.type,
+      question: norm(q.question),
+      options: (q.options || []).map(o => [norm(o.label), norm(o.value)]).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      correct: Array.isArray(q.correct) ? [...q.correct].sort() : q.correct,
+      pairs: (q.pairs || []).map(p => [norm(p.left), norm(p.right)]).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    });
+    if (signatures.has(signature)) {
+      duplicateQuestionCount++;
+      warnings.push(`Duplicate question ${q.id} repeats ${signatures.get(signature)}`);
+    } else signatures.set(signature, q.id);
 
     if (q.type === 'single' || q.type === 'multi') {
       if (!Array.isArray(q.options) || q.options.length < 2) throw new Error(`Invalid options: ${q.id}`);
@@ -102,7 +114,7 @@ for (const test of tests) for (const q of test.questions) {
   if (JSON.stringify(expectedLabels) !== JSON.stringify(actualLabels)) throw new Error(`Answer key changed after randomization: ${q.id}`);
 }
 
-console.log(`PASS: ${tests.length} subjects, ${total} questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);\nif (warnings.length) {
+console.log(`PASS: ${tests.length} subjects, ${total} source records, ${total-duplicateQuestionCount} unique questions, answer keys, grade boundaries, answer randomization, JSON and JavaScript syntax.`);\nif (warnings.length) {
   console.warn(`WARNING: ${warnings.length} matching questions contain repeated left/right items and need source review:`);
   for (const warning of warnings) console.warn(' - ' + warning);
 }
